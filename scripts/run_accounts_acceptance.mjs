@@ -276,19 +276,19 @@ async function closeDevices() {
 // Selectors this run depends on (the real mount: AccountEntry and AccountArea in src/ui/accounts/AccountArea.tsx, copy.ts):
 //   the entry     the rail button named "Account" signed out, and named with the account's email address signed in (.account-entry)
 //   the dialog    role dialog, name "Account"
-//   headings      "Sign in", "Create an account", "Reset your password", "Choose a new password", "Your account", "Changed on two devices"
-//   fields        "Email address", "Password", "New password", "Code from the mail", "To confirm, type your email address",
+//   headings      "Sign in", "Create an account", "Check your email", "Password changed", "Reset your password", "Choose a new password", "Your account", "Changed on two devices"
+//   fields        "Email address", "Password", "New password", "Code from the email", "Type the new password again", "To confirm, type your email address",
 //                 "Your password (leave empty if you signed in with GitHub)"
 //   buttons       "Create an account", "Create account", "Continue", "Sign in", "Forgot your password?", "Email me a reset link",
-//                 "I already have a reset code from the email", "Set new password", "Go to sign in", "Sign out", "Sync now", "Review",
-//                 "Use the settings from your other device", "Keep this device's settings", "Back to your account",
+//                 "Enter the code from the email", "Set new password", "Go to sign in", "Sign out", "Sync now", "Review",
+//                 "Use the other version", "Keep this version", "Back to your account",
 //                 "Download my data", "Delete my account for good"
 //   status text   "1 item was changed on two devices.", "Your data was downloaded.", "Email confirmed", "An account is optional."
 //   test hook     window.__hoi4Accounts = { controller, sync }, set by createAccountServices only in a build with VITE_HOI4_ACCOUNTS_ACCEPTANCE=1.
 //                 It stands in for the wizard's project (sync.setProject) and reads the sync state. Nothing else uses it.
 const ENTRY = /^(Account|[^\s@]+@[^\s@]+)$/;
 const DIALOG = '[role="dialog"]';
-const ACCOUNT_HEADINGS = /^(Sign in|Create an account|Reset your password|Choose a new password|Your account|Changed on two devices)$/;
+const ACCOUNT_HEADINGS = /^(Your account is ready|Check your email|Password changed|Sign in|Create an account|Reset your password|Choose a new password|Your account|Changed on two devices)$/;
 const heading = (s, name) => s.has("heading", name);
 async function waitHeading(s, name, timeout = 30_000) { await s.waitUntil(() => heading(s, name), timeout, `heading "${name}" (page shows: ${(await s.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200)})`); }
 async function openAccount(s, wanted) {
@@ -296,7 +296,7 @@ async function openAccount(s, wanted) {
   await s.waitUntil(() => s.has(DIALOG, "Account"), 30_000, "the Account dialog");
   await s.waitUntil(async () => {
     // The conflicts screen keeps a Back link once nothing is left to choose.
-    if (wanted === "Your account" && await s.has("button", "Back to your account") && !(await s.has("button", "Keep this device's settings"))) { await s.click("button", "Back to your account"); return false; }
+    if (wanted === "Your account" && await s.has("button", "Back to your account") && !(await s.has("button", "Keep this version"))) { await s.click("button", "Back to your account"); return false; }
     return s.has("heading", wanted ?? ACCOUNT_HEADINGS);
   }, 30_000, `the account dialog${wanted ? ` at "${wanted}"` : ""} (shows: ${(await s.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 160)})`);
 }
@@ -337,7 +337,7 @@ async function settleFirstSignInConflict(s, label) {
   await openAccount(s, "Your account");
   await s.click("button", "Review");
   await waitHeading(s, "Changed on two devices");
-  await s.click("button", "Use the settings from your other device");
+  await s.click("button", "Use the other version");
   await s.waitUntil(async () => (await syncKind(s)) !== "conflict", 30_000, `${label}: the settings conflict to resolve`);
   await openAccount(s, "Your account");
 }
@@ -419,10 +419,10 @@ async function scenarios() {
     await b.session.textVisible("1 item was changed on two devices.");
     await b.session.click("button", "Review");
     await waitHeading(b.session, "Changed on two devices");
-    assert.ok(await b.session.has("button", "Keep this device's settings"), "the conflict offers no Keep this device's settings");
+    assert.ok(await b.session.has("button", "Keep this version"), "the conflict offers no Keep this version");
     assert.deepEqual(await projectNames(b.session), ["Edited on B"], "B's own version was not kept next to the conflict");
     await shot(b, "conflict");
-    await b.session.click("button", "Use the settings from your other device");
+    await b.session.click("button", "Use the other version");
     await b.session.waitUntil(async () => (await syncKind(b.session)) !== "conflict" && (await projectNames(b.session)).includes("Edited on A"), 30_000, "the conflict to resolve to A's version");
     await b.session.waitUntil(async () => !(await heading(b.session, "Changed on two devices")), 15_000, "the conflict list to go after resolving");
     await openAccount(b.session, "Your account");
@@ -440,22 +440,26 @@ async function scenarios() {
   await waitHeading(a.session, "Reset your password");
   await a.session.fill("Email address", email);
   await a.session.click("button", "Email me a reset link");
-  await a.session.textVisible("a mail with a reset link and a code is on its way");
+  // After sending, the screen is the sent state: "Check your email", the address, and no form.
+  await waitHeading(a.session, "Check your email");
+  await a.session.textVisible(`an email with a reset link and a code is on its way`);
+  assert.ok(!(await a.session.has("textbox", "Email address")) && !(await a.session.has("button", "Email me a reset link")), "the sent screen still shows the form");
   const mail = await mailLink(email, "reset_token");
   if (mailLinks) {
     // The web edition opens the link in the mail: it reads ?reset_token= and shows Choose a new password with the code filled in.
     await a.page.goto(mail.url);
     await waitHeading(a.session, "Choose a new password");
-    const filled = await a.session.run("return window.__e2e.byLabel('Code from the mail')[0]?.value ?? null;");
-    assert.equal(filled, mail.token, "the mail link did not fill in the code");
+    // From the link the code is already known, so its field stays hidden.
+    assert.equal(await a.session.run("return window.__e2e.byLabel('Code from the email').length;"), 0, "the reset from a link still asks for the code");
   } else {
-    await a.session.click("button", "I already have a reset code from the email");
+    await a.session.click("button", "Enter the code from the email");
     await waitHeading(a.session, "Choose a new password");
-    await a.session.fill("Code from the mail", mail.token);
+    await a.session.fill("Code from the email", mail.token);
   }
-  await fillForm(a.session, { "New password": newerPassword });
+  await fillForm(a.session, { "New password": newerPassword, "Type the new password again": newerPassword });
   await a.session.click("button", "Set new password");
-  await a.session.textVisible("Your password is changed. You can sign in with it now.");
+  await waitHeading(a.session, "Password changed");
+  await a.session.textVisible("You can sign in with your new password now.");
   await a.session.click("button", "Go to sign in");
   await waitHeading(a.session, "Sign in");
   await signIn(a.session, email, password);
