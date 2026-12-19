@@ -117,6 +117,18 @@ describe("AccountsHost", () => {
 });
 
 describe("review fixes", () => {
+  it("offers the server address on the desktop sign-in only, never in the web edition", async () => {
+    const desktop = await services(false);
+    const { unmount } = render(<AccountsProvider controller={desktop.controller} sync={desktop.sync}><AccountEntry edition="desktop" /></AccountsProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    expect(screen.getAllByText("Server address").length).toBeGreaterThan(0);
+    unmount();
+    const web = await services(false);
+    render(<AccountsProvider controller={web.controller} sync={web.sync}><AccountEntry /></AccountsProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    expect(screen.queryAllByText("Server address")).toHaveLength(0);
+  });
+
   it("shows the password rule before submit and stops a short password without a request", async () => {
     const { controller, sync, fetchImpl } = await services(false);
     render(<AccountsProvider controller={controller} sync={sync}><AccountEntry /></AccountsProvider>);
@@ -128,7 +140,11 @@ describe("review fixes", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });
     const calls = fetchImpl.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Use a password of at least 10 characters.");
+    // The problem sits under the password field, which turns red, and replaces the rule instead of repeating it.
+    expect(await screen.findByText("This password is too short. Use at least 10 characters.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Password")).toHaveAccessibleDescription("This password is too short. Use at least 10 characters.");
+    expect(screen.queryByText("Use at least 10 characters.")).toBeNull();
     expect(fetchImpl.mock.calls.length).toBe(calls);
   });
 

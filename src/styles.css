@@ -886,6 +886,9 @@ small, .muted small { font-size: var(--text-caption); }
 .button.primary:active { transform: translateY(1px); background: linear-gradient(135deg, #2f4bb4, #5331b0); }
 .button:focus-visible, .button.primary:focus-visible, summary.button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .button.secondary:active { transform: translateY(1px); }
+/* A secondary button's border reads at 3:1 or better on every card. */
+.button:not(.primary) { border-color: var(--field-line); }
+.button:not(.primary):hover { border-color: #8ea0bd; }
 summary.button { display: inline-flex; align-items: center; width: fit-content; list-style: none; }
 summary.button::-webkit-details-marker { display: none; }
 
@@ -1064,3 +1067,8 @@ fieldset.update-source-options > legend { padding: 0; margin-bottom: var(--space
 /* The focus ring of the button is never clipped. */
 .completion-hero .agent-launch, .completion-hero .ready-start { overflow: visible; }
 .completion-hero .agent-launch-settings { border-top: 0; }
+/* The ready box reads as green, one step above the other tinted banners. */
+.completion-hero.ready-banner.pass { background: rgba(40, 164, 119, .16); }
+/* The focus ring of the open button keeps clear of the help line under it. */
+.completion-hero .agent-launch-button { margin-bottom: 4px; }
+.completion-hero .agent-launch-more { display: flex; flex-wrap: wrap; gap: var(--space-2); }

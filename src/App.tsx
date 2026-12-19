@@ -239,13 +239,14 @@ function aiProviderLabel(provider: AiProviderId | undefined, profiles: AiProvide
 }
 
 /**
- * The name for the assistant's role in a sentence. The free relay, a local
- * server and a custom address have no brand a beginner knows, so they are all
- * "Setup assistant"; a named service keeps its name.
+ * The name of the chosen assistant in a sentence: the same name the provider
+ * choice shows, so a person never sees two names for one choice. "Setup
+ * assistant" stays the role (the home card's label), never a provider's name.
  */
 export function assistantLabel(provider: AiProviderId | undefined, profiles: AiProviderProfile[] = FALLBACK_AI_PROFILES): string {
-  if (provider === "free" || provider === "local" || provider === "custom") return "Setup assistant";
-  return aiProviderLabel(provider, profiles);
+  const label = aiProviderLabel(provider, profiles);
+  // The free relay has no profile in a build without its address; it keeps its provider-list name.
+  return provider === "free" && label === "free" ? "Free model" : label;
 }
 
 function isAccountCli(provider: AiProviderId): boolean {
@@ -423,7 +424,7 @@ export const screenCopy: Record<ScreenId, { title: string; supporting?: string; 
   git: { title: "Choose Git setup", supporting: "Keep your project local or connect it online." },
   "dry-run": { ...SCREEN_COPY.dryRun, supporting: "Review the files and folders to install." },
   install: { title: "Installing components", supporting: "Installing the reviewed changes." },
-  ready: { title: "Project ready", supporting: "Setup checks passed.", status: { label: "Ready to build with your agent", tone: "pass" } },
+  ready: { title: "Project ready", supporting: "Setup checks passed." },
   update: { title: "Update and repair", supporting: "Manage the installed workflow." },
   conflict: { title: "Resolve file conflicts", supporting: "Choose the result for each changed file before continuing." },
   recovery: { title: "Recover or remove a setup", supporting: "Choose the project to continue an interrupted setup, or to remove its managed files." },
@@ -2011,8 +2012,9 @@ export default function App() {
     : state.screen === "ready"
     ? {
       title: "Project ready",
-      supporting: state.readiness ? state.readiness.coreReady ? "Setup is finished. Your mod is ready for an AI agent." : "Setup is finished, but some checks need your attention." : "Setup is finished. Checking the installed files.",
-      status: state.readiness?.coreReady ? { label: "Ready to build with your agent", tone: "pass" as const } : state.readiness ? { label: "Needs review", tone: "review" as const } : undefined,
+      // The hero already says the mod is ready, so the header neither repeats it nor adds a green status line.
+      supporting: state.readiness ? state.readiness.coreReady ? "Setup is finished." : "Setup is finished, but some checks need your attention." : "Setup is finished. Checking the installed files.",
+      status: state.readiness?.coreReady ? undefined : state.readiness ? { label: "Needs review", tone: "review" as const } : undefined,
     }
     : state.screen === "recovery" && state.transaction
       ? {
@@ -2134,12 +2136,11 @@ export function stepLabel(state: WizardState): string {
 
 function PhaseRail({ state }: { state: WizardState }) {
   const { manage, items, active } = navigationSteps(state);
-  // The completion screen has its own community row, so the rail repeats neither link there.
-  const completion = state.screen === "ready" && !manage;
   return <StepRail heading={manage ? "MANAGE" : "SETUP"} label={manage ? "Maintenance phases" : "Setup phases"} items={items} active={active} footer={<>
-    {!completion && <ExternalLink className="rail-link rail-discord" href={DISCORD.url}><CommunityIcon id="discord" />{DISCORD.label}<span className="visually-hidden"> (opens in your browser)</span></ExternalLink>}
-    {!completion && <ExternalLink className="rail-link rail-repo" href={COMMUNITY_LINKS.github}><CommunityIcon id="github" />Project on GitHub<span className="visually-hidden"> (opens in your browser)</span></ExternalLink>}
-    <AccountEntry saveExport={isTauriRuntime() ? (fileName, json) => saveAccountExport(fileName, json) : undefined} localData={() => ({ drafts: [accountDraft(state)].filter((draft): draft is ProjectDraft => draft !== null), preferences: { aiProvider: state.aiProvider } })} />
+    {/* The same footer on every screen, so the links and the divider never move. */}
+    <ExternalLink className="rail-link rail-discord" href={DISCORD.url}><CommunityIcon id="discord" />{DISCORD.label}<span className="visually-hidden"> (opens in your browser)</span></ExternalLink>
+    <ExternalLink className="rail-link rail-repo" href={COMMUNITY_LINKS.github}><CommunityIcon id="github" />Project on GitHub<span className="visually-hidden"> (opens in your browser)</span></ExternalLink>
+    <AccountEntry edition="desktop" saveExport={isTauriRuntime() ? (fileName, json) => saveAccountExport(fileName, json) : undefined} localData={() => ({ drafts: [accountDraft(state)].filter((draft): draft is ProjectDraft => draft !== null), preferences: { aiProvider: state.aiProvider } })} />
     <a className="rail-link rail-licences" href={THIRD_PARTY_LICENSES_ONLINE_URL} onClick={(event) => {
       if (!isTauriRuntime()) return;
       // The desktop app opens the copy installed beside it, and the online copy only when that is missing.
@@ -2392,7 +2393,7 @@ function footerNote(screen: ScreenId, state: WizardState): string {
     const active = state.transaction?.stages.find((stage) => stage.status === "active");
     return active && INSTALL_CHECK_PROGRESS[active.id] ? `${installStageLabel(active.id)}…` : "Installing selected files…";
   }
-  if (screen === "ready") return state.maintenanceResult || state.removalSummary ? "Changes saved." : "Readiness checks saved.";
+  if (screen === "ready") return state.maintenanceResult || state.removalSummary ? "Changes saved." : "You can close Setup now. Your mod stays in its folder.";
   if (screen === "update") return manageReviewReady(state) ? "Files you changed are never overwritten without asking." : maintenanceTaskOf(state) === "pick" ? "Choose a task." : "Files you changed are never overwritten without asking.";
   if (screen === "conflict") return state.plan?.conflicts.some((conflict) => !conflict.selected) ? "Choose what to do with each changed file to continue." : "Preview the result of your choice.";
   if (screen === "recovery") {
@@ -4840,7 +4841,7 @@ function useClientsOnComputer(state: WizardState, update: (patch: Partial<Wizard
  * The desktop side of the shared AgentLaunch: it finds the client, reads and
  * sets the command permissions, starts the client and passes the result in.
  */
-export function AgentStart({ state, update, onRepair, disabledReason, showFeatures = false, announce = "opened" }: { state: WizardState; update: (patch: Partial<WizardState>) => void; onRepair: () => void; disabledReason?: string; showFeatures?: boolean; announce?: "opened" | "message" }) {
+export function AgentStart({ state, update, onRepair, disabledReason, showFeatures = false, announce = "opened", onManualChange }: { state: WizardState; update: (patch: Partial<WizardState>) => void; onRepair: () => void; disabledReason?: string; showFeatures?: boolean; announce?: "opened" | "message"; onManualChange?: (manual: boolean) => void }) {
   useClientsOnComputer(state, update);
   const options = codingEnvironmentOptions(state.manifestPreview);
   const environment = normalizeCodingEnvironmentSelection(state.primaryCodingEnvironment, state.additionalCodingEnvironments, options).primary;
@@ -4896,13 +4897,22 @@ export function AgentStart({ state, update, onRepair, disabledReason, showFeatur
     }
   };
   // On the last screen the mod folder has its own card; on Manage the command block names the folder too.
-  const manual = result?.fix === "manual" && result.command ? { command: result.command, folder: announce === "message" && result.folder ? displayPath(result.folder) : undefined, reason: message || undefined } : undefined;
+  // A client Setup cannot verify: what happened and what to do, in plain words, and one command that goes
+  // to the mod folder first, so a beginner can paste it into any new terminal.
+  const unverified = result?.problem === "not_verified";
+  const reason = unverified ? `${label} is on this computer, but Setup cannot confirm it came from ${environment === "claude_code" ? "claude.com" : "the official installer"}, so it will not start it for you. Open a terminal and run this command:` : message || undefined;
+  const command = result?.command && unverified && result.folder ? folderCommand(displayPath(result.folder), result.command) : result?.command;
+  const manual = result?.fix === "manual" && command ? { command, folder: announce === "message" && result?.folder ? displayPath(result.folder) : undefined, reason } : undefined;
+  const isManual = Boolean(manual);
+  useEffect(() => { onManualChange?.(isManual); }, [isManual, onManualChange]);
   return <AgentLaunch
     clientLabel={label}
     onOpen={() => void open()}
     pending={pending}
     opened={Boolean(result?.opened && !result.problem)}
     disabledReason={disabledReason}
+    // On the last screen the hero line already says to open the mod, so the help line says what happens next.
+    description={announce === "opened" ? `${label} starts in its own window, already in your mod folder.` : undefined}
     // With a manual command, the reason sits above it, since it tells the person to run the command.
     statusMessage={manual ? undefined : message}
     manual={manual}
@@ -4915,6 +4925,13 @@ export function AgentStart({ state, update, onRepair, disabledReason, showFeatur
     onPermissionsChange={(enabled) => void toggle(enabled)}
     features={showFeatures ? features : undefined}
   />;
+}
+
+/** A command that enters the mod folder first: PowerShell on Windows, a POSIX shell elsewhere. */
+export function folderCommand(folder: string, command: string): string {
+  // Windows forbids a double quote in a folder name, and on other systems it is escaped.
+  const quoted = folder.replace(/"/g, '\\"');
+  return /Windows/i.test(navigator.userAgent) ? `cd "${quoted}"; ${command}` : `cd "${quoted}" && ${command}`;
 }
 
 /** The fix that goes with a start problem: the official install page, a command to run by hand, or the repair. */
@@ -4992,14 +5009,16 @@ export function Ready({ state, update, onMaintenance }: { state: WizardState; up
   };
   // A repair or update ends here too, as a Manage result: what changed and Open in the client, without the first-run extras.
   const manageFinish = Boolean(state.maintenanceResult);
+  // When Setup cannot start the client itself, the line says how to start it by hand.
+  const [manualStart, setManualStart] = useState(false);
   const title = readinessPending ? "Checking readiness" : `${state.identity.displayName || "Project"} ${coreReady ? "is ready" : "needs review"}`;
   return (
     <CompletionLayout
       banner={!readinessPending && !coreReady ? <Banner tone="warning" heading="Some checks need your attention" actions={[{ label: "Check again", primary: true, onClick: () => update({ readiness: null }) }]}><p>Open Readiness details below to see which check is blocked, fix it, then choose Check again. Repair under Manage installation puts back missing setup files.</p></Banner> : undefined}
       state={readinessPending ? "checking" : coreReady ? "pass" : "block"}
       title={title}
-      line={manageFinish && state.maintenanceResult ? maintenanceChangeSentence(state.maintenanceResult) : readinessPending ? "Setup is checking the installed files. Checking HOI4 Agent Tools can take a minute or two." : coreReady ? `Open it in ${primaryLabel} and tell the agent what to build.` : "Some required checks did not pass yet."}
-      start={<AgentStart state={state} update={update} onRepair={() => onMaintenance("update")} showFeatures={coreReady} disabledReason={open ? undefined : readinessPending ? "Setup is still checking the installed files." : coreReady && opensCodex ? "Install the Codex configuration component to enable this action." : "Fix the checks under Readiness details first."} />}
+      line={manageFinish && state.maintenanceResult ? maintenanceChangeSentence(state.maintenanceResult) : readinessPending ? "Setup is checking the installed files. Checking HOI4 Agent Tools can take a minute or two." : coreReady ? manualStart ? `Start ${primaryLabel} yourself with this command.` : `Open it in ${primaryLabel} and tell the agent what to build.` : "Some required checks did not pass yet."}
+      start={<AgentStart state={state} update={update} onRepair={() => onMaintenance("update")} showFeatures={coreReady} onManualChange={setManualStart} disabledReason={open ? undefined : readinessPending ? "Setup is still checking the installed files." : coreReady && opensCodex ? "Install the Codex configuration component to enable this action." : "Fix the checks under Readiness details first."} />}
       folder={state.identity.projectRoot ? <section className="panel completion-folder"><CopyablePath path={state.identity.projectRoot} label="Mod folder" /></section> : undefined}
       firstMessage={coreReady && !manageFinish ? <FirstMessage /> : undefined}
       followUps={<>

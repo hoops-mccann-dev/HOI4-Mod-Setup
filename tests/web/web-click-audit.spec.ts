@@ -55,7 +55,7 @@ async function go(audit: Audit, state: string, name: string): Promise<void> {
 
 async function finish(audit: Audit, allowFailedRequests = false): Promise<void> {
   writeRows(OUT, audit);
-  const bad = audit.rows.filter((row) => /^(DEAD|BLOCKED|ERROR|DISABLED-NO-REASON|LINK-LEAVES-APP)/.test(row.outcome));
+  const bad = audit.rows.filter((row) => /^(DEAD|BLOCKED|ERROR|DISABLED-NO-REASON|LINK-LEAVES-APP|DIALOG-STUCK)/.test(row.outcome));
   expect(bad.map((row) => `${row.state}: ${row.kind} "${row.label}" ${row.outcome} ${row.detail ?? ""}`), "controls that fail the audit").toEqual([]);
   // WebKit prints a CSP line for the style element Playwright injects into each screenshot: not the page's own.
   const screenshotStyle = /Refused to apply a stylesheet because its hash/;
@@ -148,11 +148,17 @@ for (const width of WIDTHS) {
       await openAssistant(page);
       const providers = await providerSelect(page).locator("option").evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value));
       for (const provider of providers.slice(1)) {
+        // The audit pass folds the assistant settings again, so each assistant opens them first.
+        await openAssistant(page);
         await providerSelect(page).selectOption(provider);
         await a.shot(`start-${provider}`);
         await a.controls(`start-${provider}`);
       }
+      await openAssistant(page);
       await providerSelect(page).selectOption(providers[0]);
+      // The audit pass also pressed Import existing mod, so the scenario chooses a new mod again.
+      await page.getByRole("button", { name: /Create new mod/ }).click();
+      await expect(page.getByRole("button", { name: /Create new mod/ })).toHaveAttribute("aria-pressed", "true");
 
       await go(a, "start", "Continue");
       await expect(heading(page, "Describe the mod")).toBeVisible();
@@ -210,7 +216,7 @@ for (const width of WIDTHS) {
       const download = page.waitForEvent("download");
       await go(a, "review", "Download ZIP");
       await download;
-      await expect(heading(page, "Your ZIP is ready")).toBeVisible(SLOW);
+      await expect(heading(page, "Ready")).toBeVisible(SLOW);
       expect.soft(await stepper(page), "the step list").toEqual({ count: 5, current: "Ready" });
       await a.shot("done");
       await a.controls("done");
@@ -220,7 +226,7 @@ for (const width of WIDTHS) {
       const again = page.waitForEvent("download");
       await go(a, "review", "Download ZIP");
       await again;
-      await expect(heading(page, "Your ZIP is ready")).toBeVisible(SLOW);
+      await expect(heading(page, "Ready")).toBeVisible(SLOW);
       await go(a, "done", "Prepare another mod");
       await expect(heading(page, "Start a mod project")).toBeVisible();
       await expect(page.getByRole("button", { name: /Create new mod/ })).toHaveAttribute("aria-pressed", "false");
@@ -250,7 +256,7 @@ for (const width of WIDTHS) {
       const download = page.waitForEvent("download");
       await go(a, "review", "Download ZIP");
       await download;
-      await expect(heading(page, "Your ZIP is ready")).toBeVisible(SLOW);
+      await expect(heading(page, "Ready")).toBeVisible(SLOW);
       await finish(a);
     });
 
@@ -401,7 +407,7 @@ for (const width of WIDTHS) {
       const download = page.waitForEvent("download");
       await go(a, "review", "Download ZIP");
       await download;
-      await expect(heading(page, "Your ZIP is ready")).toBeVisible(SLOW);
+      await expect(heading(page, "Ready")).toBeVisible(SLOW);
       await a.shot("done");
       await a.controls("done");
       await finish(a);
@@ -446,7 +452,7 @@ for (const width of WIDTHS) {
         const download = page.waitForEvent("download");
         await go(a, "review", "Download ZIP");
         await download;
-        await expect(heading(page, "Your ZIP is ready")).toBeVisible(SLOW);
+        await expect(heading(page, "Ready")).toBeVisible(SLOW);
         await a.shot(`done-${label.split(" ")[0].toLowerCase()}`);
         await a.controls(`done-${label.split(" ")[0].toLowerCase()}`);
       }

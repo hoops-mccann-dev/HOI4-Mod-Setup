@@ -27,11 +27,11 @@ export const accountScenes: AccountScene[] = [
   { id: "account-sign-in", kind: "signed-out", expect: "Sign in" },
   { id: "account-sign-in-wrong-password", kind: "signed-out", fill: signIn, submit: "Sign in", expect: "The email address or password is not correct." },
   { id: "account-register", kind: "signed-out", links: ["Create an account"], expect: "Use at least 10 characters." },
-  { id: "account-register-password-too-short", kind: "signed-out", links: ["Create an account"], fill: register("new@example.com", "short"), submit: "Create account", expect: "Use a password of at least 10 characters." },
+  { id: "account-register-password-too-short", kind: "signed-out", links: ["Create an account"], fill: register("new@example.com", "short"), submit: "Create account", expect: "This password is too short. Use at least 10 characters." },
   { id: "account-register-email-used", kind: "signed-out", links: ["Create an account"], fill: register("taken@example.com", "a-long-password"), submit: "Create account", expect: "An account with this email address already exists." },
-  { id: "account-register-created", kind: "signed-out", links: ["Create an account"], fill: register("new@example.com", "a-long-password"), submit: "Create account", expect: "Check your mail" },
+  { id: "account-register-created", kind: "signed-out", links: ["Create an account"], fill: register("new@example.com", "a-long-password"), submit: "Create account", expect: "Your account is ready" },
   { id: "account-forgot-password", kind: "signed-out", links: ["Forgot your password?"], expect: "Reset your password" },
-  { id: "account-reset-sent", kind: "signed-out", links: ["Forgot your password?"], fill: { "Email address": "modder@example.com" }, submit: "Email me a reset link", expect: "a mail with a reset link" },
+  { id: "account-reset-sent", kind: "signed-out", links: ["Forgot your password?"], fill: { "Email address": "modder@example.com" }, submit: "Email me a reset link", expect: "Check your email" },
   { id: "account-signed-in", kind: "signed-in", expect: "Your account" },
   // The project the open screen edits is queued too, so the count is 1 or more.
   { id: "account-sync-offline", kind: "offline", expect: /Offline\. \d+ (change waits|changes wait) to be sent\./ },
@@ -40,8 +40,8 @@ export const accountScenes: AccountScene[] = [
 
 const SERVER = "https://api.hoi4factory.app";
 const account = { id: "acc-1", email: "modder@example.com", email_verified: true, display_name: "Modder", created_at: "2026-11-02T10:00:00Z" };
-const remote = { id: "atlantis_rising", name: "Atlantis Rising", mod_folder: "atlantis_rising", git_remote: null, config: { selectedComponents: ["agent_tools", "kit"] }, preferences: {}, version: 3, updated_at: "2026-12-18T09:12:00Z" };
-const local = { id: "atlantis_rising", name: "Atlantis Rising (laptop)", mod_folder: "atlantis_rising", git_remote: null, config: { selectedComponents: ["agent_tools"] }, preferences: {} };
+const remote = { id: "atlantis_rising", name: "Atlantis Rising", mod_folder: "atlantis_rising", git_remote: null, config: { selectedComponents: ["mcp.hoi4_agent_tools", "wiki.snapshot", "core.agents", "core.skills", "runtime.agent_sync"] }, preferences: {}, version: 3, updated_at: "2026-12-18T09:12:00Z" };
+const local = { id: "atlantis_rising", name: "Atlantis Rising (laptop)", mod_folder: "atlantis_rising", git_remote: null, config: { selectedComponents: ["mcp.hoi4_agent_tools"] }, preferences: {} };
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, PUT, DELETE" };
 
 function snapshot(kind: AccountKind) {
@@ -74,8 +74,8 @@ export async function stubAccountServer(page: Page, kind: AccountKind): Promise<
     if (path === "/auth/password-reset/request") return route.fulfill({ status: 204, headers: CORS });
     if (path === "/auth/me") return kind === "signed-out" ? reply({ error: { code: "unauthenticated", message: "Sign in first." } }, 401) : reply({ account });
     if (path === "/account/sessions") return reply({ sessions: [
-      { id: "s1", created_at: "2026-12-01T08:00:00Z", last_seen_at: "2026-12-19T09:30:00Z", user_agent: "HOI4 Agentic Setup on Windows", current: true },
-      { id: "s2", created_at: "2026-11-20T18:00:00Z", last_seen_at: "2026-12-17T21:05:00Z", user_agent: "Firefox on Linux", current: false },
+      { id: "s1", created_at: "2026-12-01T08:00:00Z", last_seen_at: "2026-12-19T09:30:00Z", user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", current: true },
+      { id: "s2", created_at: "2026-11-20T18:00:00Z", last_seen_at: "2026-12-17T21:05:00Z", user_agent: "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", current: false },
     ] });
     if (path === "/sync/projects" && request.method() === "GET") return reply({ projects: [remote] });
     if (path === "/sync/preferences" && request.method() === "GET") return reply({ preferences: {}, version: 1 });

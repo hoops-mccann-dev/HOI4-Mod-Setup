@@ -8,7 +8,7 @@ import { AgentLaunch } from "../../ui/agent-launch";
 import { TutorialCard } from "../../ui/home";
 import { CompletionLayout, CopyablePath, FirstMessage } from "../../ui/layout";
 import { DesktopOnlyNote } from "../parts/DesktopOnly";
-import { MOD_FOLDER, startCommand } from "../next-steps";
+import { MOD_FOLDER, TERMINAL_LINE, enterAndStartCommand, startCommand } from "../next-steps";
 import type { NextStepGroup } from "../next-steps";
 import type { Platform, ReadinessCheck } from "../protocol";
 
@@ -35,6 +35,7 @@ interface Props {
 const SYMBOL: Record<ReadinessCheck["state"], string> = { pass: "✓", action: "!", info: "i" };
 const STATUS: Record<ReadinessCheck["state"], string> = { pass: "status-pass", action: "status-review", info: "status-info" };
 const WORD: Record<ReadinessCheck["state"], string> = { pass: "Ready", action: "To do", info: "Note" };
+const SYSTEM: Record<Platform, string> = { windows: "Windows", macos: "macOS", linux: "Linux" };
 
 /** A command longer than this is shown in a block of its own that scrolls
  * sideways and has a Copy button, never broken into pills. */
@@ -57,7 +58,7 @@ function CommandBlock({ text, label }: { text: string; label?: string }) {
   return (
     <span className="web-command-block">
       <code className="mono" tabIndex={0}>{text}</code>
-      <button type="button" className="text-button" aria-label={copied === "no" ? label : undefined} onClick={copy}>{copied === "yes" ? "Copied" : copied === "by hand" ? "Selected: press Ctrl+C" : "Copy"}</button>
+      <button type="button" className="button secondary web-copy" aria-label={copied === "no" ? label : undefined} onClick={copy}>{copied === "yes" ? "Copied" : copied === "by hand" ? "Selected: press Ctrl+C" : "Copy"}</button>
     </span>
   );
 }
@@ -92,21 +93,24 @@ export default function DoneStep({ kind, removal, layout, projectId, folderName,
   const clientGroup = steps.find((group) => group.id === "client");
   const laterGroups = steps.filter((group) => group.id === "later");
   const firstGroups = steps.filter((group) => group !== clientGroup && !laterGroups.includes(group));
-  const command = startCommand(clientId);
+  const command = (kind === "new" ? enterAndStartCommand(clientId, platform, projectId) : null) ?? startCommand(clientId);
+  const entersFolder = kind === "new" && enterAndStartCommand(clientId, platform, projectId) !== null;
+  // Claude Code's own question about the project's tools, in plain words. Other clients keep their notes.
+  const clientNotes = clientGroup ? (clientId === "claude_code" ? ["Claude Code asks once whether to use the HOI4 tools. Choose Yes."] : clientGroup.steps.slice(1)) : [];
   const groupSection = (group: NextStepGroup, numbered: boolean) => {
     const start = next;
     if (numbered) next += group.steps.length;
     const items = group.steps.map((step) => <li key={step}><StepText text={step} /></li>);
     return (
       <section key={group.id} aria-labelledby={`next-${group.id}`}>
-        <h2 id={`next-${group.id}`} className="web-step-title">{group.title}</h2>
+        <h3 id={`next-${group.id}`} className="web-step-title">{group.title}</h3>
         {numbered ? <ol start={start}>{items}</ol> : <ul>{items}</ul>}
       </section>
     );
   };
   const unpack = kind === "new" ? (
     <ol>
-      <li>Unpack the ZIP into <span className="mono">{MOD_FOLDER[platform]}</span>.{platform === "linux" && " The .local folder is hidden: press Ctrl+H in your file manager to see it."}</li>
+      <li>{platform === "windows" ? <>Right-click the ZIP, choose Extract All, and extract it into <span className="mono">{MOD_FOLDER.windows.replace(/\//g, "\\")}</span>.</> : <>Unpack the ZIP into <span className="mono">{MOD_FOLDER[platform]}</span>.{platform === "linux" && " The .local folder is hidden: press Ctrl+H in your file manager to see it."}</>}</li>
       <li>It contains the <span className="mono">{projectId}</span> folder and <span className="mono">{projectId}.mod</span>. Keep both there.</li>
     </ol>
   ) : removal ? (
@@ -128,7 +132,7 @@ export default function DoneStep({ kind, removal, layout, projectId, folderName,
     <div className="button-row">
       <button type="button" className="button secondary" onClick={onBack}>Back to review</button>
       {onLauncher && folderName && <button type="button" className="button secondary" onClick={onLauncher}>Download launcher file</button>}
-      <button type="button" className="button secondary" onClick={onDownloadAgain}>Download again</button>
+      {removal && <button type="button" className="button secondary" onClick={onDownloadAgain}>Download again</button>}
     </div>
   );
   const checkList = checks.length > 0 ? (
@@ -156,31 +160,45 @@ export default function DoneStep({ kind, removal, layout, projectId, folderName,
     <CompletionLayout
       state="pass"
       title={`${modName || "Your mod"} is ready`}
-      line={`Unpack the ZIP, then open the mod in ${clientLabel} and tell the agent what to build.`}
+      line={`Unpack the ZIP, then start ${clientLabel} in the mod and tell the agent what to build.`}
       beforeStart={
-        <section className="panel form-panel web-done" aria-labelledby="web-unpack-title">
-          <h2 id="web-unpack-title" className="web-step-title">Unpack the ZIP</h2>
+        <section className="web-done web-hero-unpack" aria-labelledby="web-unpack-title">
+          <div className="web-hero-download">
+            <button type="button" className="button primary" onClick={onDownloadAgain}>Download ZIP</button>
+            <span className="muted">Your browser saved it already. Download it again here if you need to.</span>
+          </div>
+          <h3 id="web-unpack-title" className="web-step-title">{`Unpack the ZIP (${SYSTEM[platform]})`}</h3>
           {unpack}
-          {firstGroups.map((group) => groupSection(group, true))}
         </section>}
       start={<>
         {clientGroup && (
           <section className="web-open-client" aria-labelledby="open-client-title">
-            <h2 id="open-client-title" className="section-label">{`Open the mod in ${clientLabel}`}</h2>
+            <h3 id="open-client-title" className="web-step-title">{`Start ${clientLabel} in the mod`}</h3>
             <AgentLaunch
               clientLabel={clientLabel}
-              manual={command ? { command, line: `Open a terminal in the unpacked mod folder and run this to start ${clientLabel}:` } : undefined}
+              manual={command ? { command, line: entersFolder ? `${TERMINAL_LINE[platform]} It enters the mod folder and starts ${clientLabel}.` : `${TERMINAL_LINE[platform].replace(", paste this", " in your mod folder, paste this")} It starts ${clientLabel}.` } : undefined}
               permissions={clientId === "codex"}
               followUp={<>
                 {!command && <p className="agent-launch-line">{`Open the mod folder in ${clientLabel}.`}</p>}
-                {clientGroup.steps.length > 1 && <ul className="web-client-notes">{clientGroup.steps.slice(1).map((step) => <li key={step}><StepText text={step} /></li>)}</ul>}
+                {clientNotes.length > 0 && <ul className="web-client-notes">{clientNotes.map((step) => <li key={step}><StepText text={step} /></li>)}</ul>}
                 <DesktopOnlyNote>{`The desktop app can open ${clientLabel} in the mod for you and check its tools.`}</DesktopOnlyNote>
               </>}
             />
           </section>
         )}
       </>}
-      folder={kind === "new" && projectId ? <section className="panel completion-folder"><CopyablePath path={`${MOD_FOLDER[platform]}${projectId}`} label="Mod folder" /></section> : undefined}
+      folder={<>
+        {firstGroups.length > 0 && (
+          <details className="panel web-first-time">
+            <summary>{`First time? Install the tools (for ${SYSTEM[platform]})`}</summary>
+            <div className="web-done">
+              <p className="muted">{`These steps are for ${SYSTEM[platform]}, the system this browser runs on. Choose another under Your computer on the Components step.`}</p>
+              {firstGroups.map((group) => groupSection(group, true))}
+            </div>
+          </details>
+        )}
+        {kind === "new" && projectId && <section className="panel completion-folder"><CopyablePath path={`${MOD_FOLDER[platform]}${projectId}`} label="Mod folder" /></section>}
+      </>}
       firstMessage={<FirstMessage />}
       followUps={<section className="panel form-panel web-done">
         {laterGroups.map((group) => groupSection(group, false))}
