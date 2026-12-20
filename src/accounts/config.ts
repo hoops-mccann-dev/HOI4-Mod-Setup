@@ -6,6 +6,25 @@ export const API_PREFIX = "/api/v1";
 /** The public account service (D-403). */
 export const DEFAULT_SERVER_URL = "https://api.hoi4factory.app";
 
+/**
+ * The account server origins the desktop app's Content Security Policy lets the
+ * webview reach (`connect-src` in src-tauri/tauri.conf.json). The policy is fixed
+ * when the app is built, so the desktop app reaches no other account server: a
+ * build with its own VITE_HOI4_ACCOUNTS_URL adds that origin to both lists, and a
+ * settings override to any other address is refused. src/desktop-csp.test.ts
+ * keeps the two lists in step.
+ */
+export const DESKTOP_ACCOUNT_ORIGINS: readonly string[] = [new URL(DEFAULT_SERVER_URL).origin];
+
+/** Whether the desktop app's Content Security Policy lets it reach this account server address. */
+export function desktopCanReach(url: string): boolean {
+  try {
+    return DESKTOP_ACCOUNT_ORIGINS.includes(new URL(url).origin);
+  } catch {
+    return false;
+  }
+}
+
 interface AccountsEnv { VITE_HOI4_ACCOUNTS_URL?: string }
 
 /** The address baked in at build time, or the public service when the build names none. */

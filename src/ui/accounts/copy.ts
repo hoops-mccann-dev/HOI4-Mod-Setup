@@ -219,6 +219,7 @@ export const ACCOUNT_COPY = {
     serverReset: "Use the default",
     serverBad: "That is not a web address. It must start with https://",
     serverSaved: "Server address saved.",
+    serverBlocked: (origins: string) => `The desktop app can only reach ${origins}. Another server needs a build of the app that names it.`,
     serverNone: "This build has no account server set up.",
   },
   sync: {

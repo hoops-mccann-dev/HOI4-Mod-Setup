@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAccountServices } from "./AccountsContext";
-import { normalizeServerUrl } from "../../accounts/config";
+import { DESKTOP_ACCOUNT_ORIGINS, desktopCanReach, normalizeServerUrl } from "../../accounts/config";
+import { isTauriRuntime } from "../../lib/tauri";
 import { AccountMessage, TextField, useSubmit } from "./parts";
 import { ACCOUNT_COPY } from "./copy";
 
@@ -14,7 +15,15 @@ export function ServerAddress() {
   const [note, setNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const save = useSubmit(async (): Promise<void> => {
     // Saving the default address is the same as using the default, so no override is stored.
-    const ok = await controller.setServerUrl(builtIn && normalizeServerUrl(value) === builtIn ? null : value);
+    const normalized = normalizeServerUrl(value);
+    const override = builtIn && normalized === builtIn ? null : value;
+    // The desktop webview's Content Security Policy is fixed at build time, so an address it cannot reach is refused here
+    // rather than failing later as "could not reach the account server".
+    if (override !== null && normalized && isTauriRuntime() && !desktopCanReach(normalized)) {
+      setNote({ tone: "error", text: copy.serverBlocked(DESKTOP_ACCOUNT_ORIGINS.join(", ")) });
+      return;
+    }
+    const ok = await controller.setServerUrl(override);
     setNote(ok ? { tone: "success", text: copy.serverSaved } : { tone: "error", text: copy.serverBad });
   });
   return <section className="panel form-panel" aria-labelledby="account-server">

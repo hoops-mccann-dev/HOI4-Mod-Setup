@@ -5,7 +5,7 @@
 // localStorage writes.
 
 import { AccountsClient, type Account, type ApiError, type ApiResult, type ProfileChange, type SignInResult } from "./client";
-import { ServerConfig } from "./config";
+import { ServerConfig, desktopCanReach } from "./config";
 import { isTauriRuntime } from "../lib/tauri";
 
 export interface SessionStore {
@@ -152,7 +152,8 @@ export class AccountController {
   /** Reads the saved server address and token, then checks the token with the server. Offline keeps the sign-in. */
   async start(): Promise<void> {
     const savedUrl = await this.store.loadServerUrl();
-    if (savedUrl) this.config.setOverride(savedUrl);
+    // A saved address the desktop webview's Content Security Policy cannot reach is ignored: every call to it would fail.
+    if (savedUrl && (!isTauriRuntime() || desktopCanReach(savedUrl))) this.config.setOverride(savedUrl);
     this.token = await this.store.loadToken();
     if (!this.token) { this.set({ status: "signed-out" }); return; }
     const me = await this.client.me();

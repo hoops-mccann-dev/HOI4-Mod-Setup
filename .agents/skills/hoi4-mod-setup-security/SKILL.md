@@ -31,6 +31,14 @@ The application handles:
 
 Treat every boundary as hostile until validated.
 
+The desktop window's CSP (`app.security.csp` in `src-tauri/tauri.conf.json`)
+must keep the account server origins of `DESKTOP_ACCOUNT_ORIGINS` in
+`connect-src`: account, sync and ChaosX chat requests are webview fetches, and
+a missing origin blocks them before they leave the app (the chat says "The
+conversation did not load" and the server logs nothing). `src/desktop-csp.test.ts`
+locks the list; add any new webview-fetched host there and in the policy
+together, never a wildcard.
+
 The web edition adds a browser boundary. The built page carries a CSP with
 `default-src 'none'`, `script-src 'self' 'wasm-unsafe-eval'`, and a
 `connect-src` limited to GitHub and the reviewed assistant hosts in

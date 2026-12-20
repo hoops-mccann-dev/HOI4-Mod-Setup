@@ -26,6 +26,25 @@ describe("session store", () => {
 describe("account controller", () => {
   const config = () => new ServerConfig("https://accounts.example.test");
 
+  it("in the desktop app, ignores a saved address its Content Security Policy does not allow", async () => {
+    const tauri = window as unknown as Record<string, unknown>;
+    tauri.__TAURI_INTERNALS__ = {};
+    try {
+      const blocked = new MemorySessionStore();
+      await blocked.saveServerUrl("https://other.example.test");
+      const first = new AccountController({ store: blocked, config: config(), fetchImpl: (async () => json(500, {})) as never });
+      await first.start();
+      expect(first.config.url).toBe("https://accounts.example.test");
+      const allowed = new MemorySessionStore();
+      await allowed.saveServerUrl("https://api.hoi4factory.app");
+      const second = new AccountController({ store: allowed, config: config(), fetchImpl: (async () => json(500, {})) as never });
+      await second.start();
+      expect(second.config.url).toBe("https://api.hoi4factory.app");
+    } finally {
+      delete tauri.__TAURI_INTERNALS__;
+    }
+  });
+
   it("starts signed out with no token", async () => {
     const controller = new AccountController({ store: new MemorySessionStore(), config: config(), fetchImpl: (async () => json(500, {})) as never });
     await controller.start();

@@ -259,6 +259,24 @@ describe("ServerAddress", () => {
     expect(controller.config.url).toBe("https://other.example.test");
   });
 
+  it("in the desktop app, refuses an address its Content Security Policy does not allow", async () => {
+    const tauri = window as unknown as Record<string, unknown>;
+    tauri.__TAURI_INTERNALS__ = {};
+    try {
+      const { controller } = await mount(() => json(200, {}), <ServerAddress />);
+      type("Server address", "https://other.example.test");
+      fireEvent.click(screen.getByRole("button", { name: "Save address" }));
+      expect(await screen.findByText(/The desktop app can only reach https:\/\/api\.hoi4factory\.app/)).toBeInTheDocument();
+      expect(controller.config.overridden).toBe(false);
+      type("Server address", "https://api.hoi4factory.app/");
+      fireEvent.click(screen.getByRole("button", { name: "Save address" }));
+      expect(await screen.findByText("Server address saved.")).toBeInTheDocument();
+      expect(controller.config.url).toBe("https://api.hoi4factory.app");
+    } finally {
+      delete tauri.__TAURI_INTERNALS__;
+    }
+  });
+
   it("starts with the default address filled in, and saving the default stores no override", async () => {
     const { controller } = await mount(() => json(200, {}), <ServerAddress />);
     expect(screen.getByLabelText("Server address")).toHaveValue("https://accounts.example.test");

@@ -327,6 +327,30 @@ The app never executes the wrapper: private package-tree health still runs only
 the independently verified Node executable and source-bound JavaScript entry.
 Client registration changes use the ordinary review and conflict checks.
 
+## Desktop webview policy
+
+The desktop window's Content Security Policy is `app.security.csp` in
+`src-tauri/tauri.conf.json`; Tauri adds its script and style hashes and nonces
+at build time. `default-src` is `'self'`. `connect-src` names the app itself,
+Tauri's IPC, the development server, and the account server origins in
+`DESKTOP_ACCOUNT_ORIGINS` (`src/accounts/config.ts`), which is the public
+service `https://api.hoi4factory.app`. Account sign-in, sync, profile pictures
+and the ChaosX Bot chat are fetched by the webview itself, so without that
+origin every one of them is refused before it leaves the app. All other
+network access goes through Rust commands. `img-src` adds `data:` and `blob:`
+for the profile picture, which is shown from an object URL.
+`src/desktop-csp.test.ts` fails when the account origin is missing or when
+`connect-src` names any other host, a wildcard or a bare scheme.
+
+The policy is fixed when the app is built. The desktop settings override of
+the account server address therefore accepts only an origin in
+`DESKTOP_ACCOUNT_ORIGINS` and says so for any other address, and a saved
+address outside that list is ignored at start. A build that sets its own
+`VITE_HOI4_ACCOUNTS_URL` adds that origin to `DESKTOP_ACCOUNT_ORIGINS` and to
+the policy in the same change. The account server accepts the Tauri origins
+(`http://tauri.localhost` on Windows, `tauri://localhost` on macOS and Linux)
+in its CORS list.
+
 ## Web edition
 
 The web edition (`docs/38_web_edition_and_improvement_plan.md`) runs the same
