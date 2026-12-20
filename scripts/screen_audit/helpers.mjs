@@ -8,7 +8,7 @@ const HERE = import.meta.dirname;
 const IN_REPO = existsSync(resolve(HERE, "..", "linux_webdriver.mjs"));
 export const SCRIPTS = process.env.SCREEN_AUDIT_SCRIPTS ?? (IN_REPO ? resolve(HERE, "..") : resolve(HERE, "..", "repo", "scripts"));
 export const ROOT = process.env.SCREEN_AUDIT_ROOT ?? (IN_REPO ? resolve(HERE, "..", "..", "test-results", "screen-audit") : resolve(HERE, ".."));
-export const SHOTS = process.env.SCREEN_AUDIT_SHOTS ?? join(ROOT, "shots");
+export const SHOTS = process.env.SCREEN_AUDIT_SHOTS || join(ROOT, "shots");
 const script = (name) => import(pathToFileURL(join(SCRIPTS, name)).href);
 const pause = (ms) => new Promise((d) => setTimeout(d, ms));
 export { pause };
@@ -47,8 +47,10 @@ export async function clickSel(s, selector) {
 
 import { appendFile } from "node:fs/promises";
 // Which element scrolls the screen content.
-const SCROLLER = `(() => { const c = [...document.querySelectorAll('.content-scroll'), ...[...document.querySelectorAll('main *')].filter((e) => ['auto','scroll'].includes(getComputedStyle(e).overflowY))];
-  return c.find((el) => el.scrollHeight > el.clientHeight + 4) ?? document.querySelector('.content-scroll') ?? document.scrollingElement; })()`;
+const SCROLLER = `(() => { const vis = (el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+  const c = [...document.querySelectorAll('body *')].filter((e) => ['auto','scroll'].includes(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 4 && vis(e) && !e.closest('.cx-panel'));
+  c.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth);
+  return c[0] ?? document.querySelector('.content-scroll') ?? document.scrollingElement; })()`;
 export async function scrollTo(s, where) {
   return s.run(`const el = ${SCROLLER}; el.scrollTop = arguments[0] === 'top' ? 0 : arguments[0] === 'bottom' ? el.scrollHeight : el.scrollTop + arguments[0]; return [el.scrollTop, el.scrollHeight, el.clientHeight];`, where);
 }

@@ -43,12 +43,34 @@ async function escape() { if (WINDOWS) await s.pressKey("Escape"); else h.xkey(a
 // Whole screen: Linux = the Xvfb root window, Windows = the desktop (shows browsers, Explorer, native dialogs).
 async function screenShot(name) { const file = join(h.SHOTS, `${String(counter).padStart(2, "0")}-${name}${suffix}-desktop.png`); if (WINDOWS) await win.desktopShot(file); else h.rootShot(`${String(counter).padStart(2, "0")}-${name}-desktop`, app.display); return file; }
 async function opened() { return WINDOWS ? win.windowList() : h.openedLog(); }
-async function closeOverlay() { for (const n of ["Close", "Cancel"]) if (await s.has("button", n)) { await click(n); return; } await escape(); }
+// Close a dialog or panel only: the Ready screen's own "Close" button quits the app.
+async function closeOverlay() {
+  const button = await s.run("const scopes = [...document.querySelectorAll('[role=dialog], dialog[open], [aria-modal=true], .account-area, .cx-panel')].filter((el) => el.getClientRects().length); for (const scope of scopes) { const b = [...scope.querySelectorAll('button')].find((x) => /^(Close|Cancel|Done|Close chat)$/i.test((x.getAttribute('aria-label') || x.innerText).trim())); if (b) return b; } return null;");
+  if (button) { await s.nativeClick(button); await h.pause(500); } else await escape();
+}
+async function relaunch(reason) {
+  await log({ event: "relaunch", reason: String(reason).slice(0, 300) });
+  console.log(`relaunching the app: ${String(reason).slice(0, 120)}`);
+  try { if (WINDOWS) await app.close(); else await s.close(); } catch { /* already gone */ }
+  await app.planner?.close().catch(() => {});
+  app = WINDOWS ? await win.launchApp("walk", { fresh: false }) : await h.launchApp("walk", { fresh: false });
+  s = app.s;
+}
+async function alive() { try { await s.heading(); } catch (error) { await relaunch(`session lost: ${error.message}`); } }
+// Back until Home. Some screens have no way home (Ready), so restart the app there, as a user would have to.
 async function home() {
+  await closeOverlay().catch(() => {});
   for (let i = 0; i < 8 && (await title()) !== "Start a mod project"; i += 1) {
-    await closeOverlay().catch(() => {});
-    if (await has("button", "Back")) await click("Back"); else break;
+    const back = await s.run("return [...document.querySelectorAll('.footer-bar button, footer button')].find((b) => b.innerText.trim() === 'Back' && !b.disabled) ?? null;");
+    if (!back) break;
+    await s.nativeClick(back); await h.pause(900);
   }
+  if ((await title()) !== "Start a mod project") { await log({ event: "no-way-home", from: await title() }); await relaunch(`no way back to Home from "${await title()}"`); }
+}
+async function phase(name, body) {
+  if (!want(name)) return;
+  console.log(`== phase ${name}`);
+  try { await alive(); await body(); } catch (error) { console.log(`PHASE ${name} FAILED: ${error.message.slice(0, 300)}`); await log({ phase: name, ok: false, error: error.message.slice(0, 1000) }); }
 }
 async function ownAiOpen() {
   await s.run("const d = [...document.querySelectorAll('details')].find((el) => /Use my own AI|Hide/.test(el.querySelector('summary')?.innerText ?? '')); if (d && !d.open) d.querySelector('summary').click();");
@@ -66,13 +88,13 @@ async function mods(...parts) { return join(app.profile, "mods", ...parts); }
 const WINDOWS = process.platform === "win32";
 const win = WINDOWS ? await import("./launch_windows.mjs") : null;
 const suffix = WINDOWS ? "-windows" : "";
-app = WINDOWS ? await win.launchApp("walk") : await h.launchApp("walk");
+app = WINDOWS ? await win.launchApp("walk", { fresh: !only }) : await h.launchApp("walk", { fresh: !only });
 s = app.s;
 await log({ event: "launched", display: app.display, binary: process.env.APP_BINARY });
 
 try {
   // ---------------- Home ----------------
-  if (want("home")) {
+  await phase("home", async () => {
     await step("home", null, { small: true });
     await step("home-how-this-works-open", () => h.clickSummary(s, "How this works"), { keepScroll: true });
     await h.clickSummary(s, "How this works");
@@ -81,10 +103,10 @@ try {
     await step("home-import-selected", () => click(/^Import existing mod/), { keepScroll: true });
     await click(/^Create new mod/);
     await step("home-continue-in-corner", () => h.scrollTo(s, "bottom"), { keepScroll: true });
-  }
+  });
 
   // ---------------- AI provider choices ----------------
-  if (want("providers")) {
+  await phase("providers", async () => {
     const providers = [["claude_account", "Claude (account)"], ["codex", "Codex"], ["gemini_account", "Gemini (account)"], ["grok_account", "Grok (account)"],
       ["claude", "Claude API key"], ["kimi", "Kimi"], ["glm", "GLM"], ["deepseek", "DeepSeek"], ["gemini", "Gemini API key"], ["grok", "Grok API key"],
       ["openrouter", "OpenRouter"], ["local", "Local model"], ["custom", "Other provider"]];
@@ -114,10 +136,10 @@ try {
     }, { keepScroll: true });
     await chooseProvider("free");
     await step("provider-free-selected", null, { keepScroll: true });
-  }
+  });
 
   // ---------------- Account sign-ins (browser opening is logged, never performed) ----------------
-  if (want("signin")) {
+  await phase("signin", async () => {
     await step("signin-codex-click-sign-in", async () => { await chooseProvider("codex"); await click("Sign in with ChatGPT"); await h.pause(6000); await screenShot("signin-codex"); await log({ id: "opened-after-codex", opened: await opened() }); }, { keepScroll: true });
     await step("signin-codex-device-code", async () => { if (await has("button", "Use device code")) await click("Use device code"); await h.pause(5000); }, { keepScroll: true });
     await step("signin-claude-account-install-hint", async () => { await chooseProvider("claude_account"); }, { keepScroll: true });
@@ -126,10 +148,10 @@ try {
     await step("signin-openrouter-click-sign-in", async () => { await chooseProvider("openrouter"); await click("Sign in with OpenRouter"); await h.pause(4000); await screenShot("signin-openrouter"); await log({ id: "opened-after-openrouter", opened: await opened() }); }, { keepScroll: true });
     await log({ id: "opened-after-signin", opened: await opened() });
     await closeOverlay().catch(() => {});
-  }
+  });
 
   // ---------------- New mod flow ----------------
-  if (want("flow")) {
+  await phase("flow", async () => {
     await home();
     await click(/^Create new mod/);
     await connectLocal();
@@ -235,46 +257,48 @@ try {
     await step("ready-details-open", async () => { await s.run("document.querySelectorAll('.content-scroll details').forEach((d) => { d.open = true; });"); });
     await step("ready-open-in-client-click", async () => { const b = await s.run("return [...document.querySelectorAll('button')].find((x) => /^Open in/.test(x.innerText.trim())) ?? null;"); if (b) { await s.run("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", b); await h.pause(3000); await screenShot("ready-open-in-client"); } }, { keepScroll: true });
     await step("ready-copy-mod-folder", async () => { if (await has("button", "Copy mod folder")) await click("Copy mod folder"); await h.pause(500); }, { keepScroll: true });
-  }
+  });
 
   // ---------------- Manage installation ----------------
-  if (want("manage")) {
-    if (!(await has("button", "Manage installation"))) await log({ id: "manage-skipped", reason: "no installed project in this run" });
-    else {
-      await step("manage-overview", async () => { await click("Manage installation"); await at("Update and repair"); await h.pause(1000); }, { small: true });
-      await step("manage-installed-parts-open", async () => { await h.openDetails(s, "Installed parts"); });
-      await step("manage-what-is-sent-open", async () => { await h.openDetails(s, "What is sent"); });
-      await step("manage-show-what-was-sent", async () => { await click("Show what was sent"); await h.pause(1000); }, { keepScroll: true });
-      await closeOverlay().catch(() => {});
-      await step("manage-add-remove-parts", async () => { await click(/^Add or remove parts/); await h.pause(1500); }, { small: true });
-      await home().catch(() => {});
-      // back to manage via Home > Manage an existing project if needed
-      if ((await title()) !== "Update and repair") {
-        await step("manage-from-home-picker", async () => { if ((await title()) === "Start a mod project") { await click("Manage an existing project"); await h.pause(1500); } });
-        if (await s.run("return !!window.__e2e.byLabel('Project folder')[0]")) { await s.fill("Project folder", await mods("audit_mod")); await h.pause(500); await step("manage-picker-filled", null); await click("Next").catch(() => {}); await h.pause(2000); }
-      }
-      await step("manage-overview-again", async () => { await at("Update and repair", 30_000); });
-      await step("manage-update-everything-review", async () => { await click(/^Update everything/); await h.pause(3000); await s.waitUntil(async () => !(await s.text()).includes("Preparing changes"), 10 * 60_000, "update review"); }, { small: true });
-      await step("manage-update-back", async () => { await click("Back"); await h.pause(1500); });
-      // Repair: remove one installed skill file, then restore it
-      const { readdir, rm: rmf } = await import("node:fs/promises");
-      const skills = join(await mods("audit_mod"), ".agents", "skills");
-      try { const first = (await readdir(skills))[0]; await rmf(join(skills, first, "SKILL.md"), { force: true }); await log({ id: "repair-removed", file: `${first}/SKILL.md` }); } catch (e) { await log({ id: "repair-remove-failed", error: e.message }); }
-      if ((await title()) !== "Update and repair") await at("Update and repair", 30_000).catch(() => {});
-      await step("manage-repair-review", async () => { await click(/^Repair installation/); await h.pause(3000); await s.waitUntil(async () => !(await s.text()).includes("Preparing changes"), 10 * 60_000, "repair review"); });
-      await step("manage-repair-result", async () => {
-        const b = await s.run("return [...document.querySelectorAll('button')].find((x) => /^(Repair|Start|Apply|Install)/.test(x.innerText.trim()) && !x.disabled && x.closest('.footer-bar')) ?? null;");
-        if (b) await s.run("arguments[0].click();", b);
-        await s.waitUntil(async () => /complete|Updated/i.test(await title() ?? ""), 10 * 60_000, "repair result");
-      }, { small: true });
-      await step("manage-remove-components", async () => { await home().catch(() => {}); if ((await title()) === "Start a mod project") { await click("Manage an existing project"); await h.pause(1000); if (await s.run("return !!window.__e2e.byLabel('Project folder')[0]")) { await s.fill("Project folder", await mods("audit_mod")); await click("Next"); } await at("Update and repair", 30_000); } await click(/^Remove components/); await h.pause(1500); });
-      await step("manage-remove-components-back", async () => { await click("Back"); await h.pause(1000); });
-      await step("manage-recover-when-nothing-to-recover", async () => { if ((await title()) !== "Update and repair") return; await click(/^Recover interrupted setup/); await h.pause(2000); });
-    }
-  }
+  await phase("manage", async () => {
+    if (!(await has("button", "Manage installation"))) { await log({ id: "manage-skipped", reason: "no Ready screen in this run" }); return; }
+    await step("manage-overview", async () => { await click("Manage installation"); await at("Update and repair"); await h.pause(1000); }, { small: true });
+    await step("manage-installed-parts-open", async () => { await h.openDetails(s, "Installed parts"); });
+    await step("manage-what-is-sent-open", async () => { await h.openDetails(s, "What is sent"); });
+    await step("manage-show-what-was-sent", async () => { await click("Show what was sent"); await h.pause(1000); }, { keepScroll: true });
+    await closeOverlay().catch(() => {});
+    await step("manage-add-remove-parts", async () => { await click(/^Add or remove parts/); await at("Add or remove parts"); await h.pause(1000); }, { small: true });
+    await step("manage-add-remove-picture-service-open", async () => { await h.openDetails(s, "Use another picture service"); });
+    await click("Back"); await at("Update and repair");
+    await step("manage-update-everything-review", async () => { await click(/^Update everything/); await h.pause(3000); await s.waitUntil(async () => !(await s.text()).includes("Preparing changes"), 10 * 60_000, "update review"); }, { small: true });
+    await step("manage-update-back", async () => { await click("Back"); await h.pause(1500); });
+    if ((await title()) !== "Update and repair") await at("Update and repair", 30_000).catch(() => {});
+    // Repair: remove one installed skill file, then restore it through the UI.
+    const { readdir, rm: rmf } = await import("node:fs/promises");
+    const skills = join(await mods("audit_mod"), ".agents", "skills");
+    try { const first = (await readdir(skills))[0]; await rmf(join(skills, first, "SKILL.md"), { force: true }); await log({ id: "repair-removed", file: `${first}/SKILL.md` }); } catch (e) { await log({ id: "repair-remove-failed", error: e.message }); }
+    await step("manage-repair-review", async () => { await click(/^Repair installation/); await h.pause(3000); await s.waitUntil(async () => !(await s.text()).includes("Preparing changes"), 10 * 60_000, "repair review"); }, { small: true });
+    await step("manage-repair-result", async () => {
+      const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Repair|Start|Apply|Install|Update)/.test(x.innerText.trim()) && !x.disabled) ?? null;");
+      if (b) await s.run("arguments[0].click();", b);
+      await s.waitUntil(async () => /complete|Updated/i.test(await title() ?? ""), 10 * 60_000, "repair result");
+    }, { small: true });
+    await step("manage-after-result-back", async () => { if (await has("button", "Back")) await click("Back"); await h.pause(1000); });
+    if ((await title()) !== "Update and repair" && await has("button", "Manage installation")) { await click("Manage installation"); await at("Update and repair").catch(() => {}); }
+    await step("manage-remove-components", async () => { await click(/^Remove components/); await h.pause(1500); }, { small: true });
+    await step("manage-remove-components-back", async () => { await click("Back"); await h.pause(1000); });
+    await step("manage-recover-when-nothing-to-recover", async () => { await click(/^Recover interrupted setup/); await h.pause(2000); });
+    // Manage from Home: the way a returning user gets there.
+    await home();
+    await step("manage-home-picker", async () => { await click("Manage an existing project"); await h.pause(1000); });
+    await step("manage-home-scan", async () => { await s.fill("Project folder", await mods("audit_mod")); await h.pause(400); await click("Next"); await h.pause(5000); });
+    await step("manage-home-findings", async () => { await click("Next"); await h.pause(3000); }, { small: true });
+    await step("manage-home-overview", async () => { if (await has("button", "Repair or add workflows")) await click("Repair or add workflows"); await h.pause(2000); });
+    await step("manage-home-overview-back", async () => { await click("Back"); await h.pause(1500); });
+    await step("manage-home-overview-back-again", async () => { if (await has("button", "Back")) await click("Back"); await h.pause(1500); await log({ id: "ready-controls", controls: (await h.state(s)).controls }); });
+  });
 
-  // ---------------- Account panel (signed out), settings ----------------
-  if (want("account")) {
+  await phase("account", async () => {
     await home().catch(() => {});
     await step("account-signed-out", async () => { await click("Account"); await h.pause(1500); }, { small: true });
     await step("account-unnamed-buttons", async () => { await log({ id: "account-buttons", html: await s.run("return [...document.querySelectorAll('[role=dialog] button, .account-area button')].filter((b) => !b.innerText.trim() && !b.getAttribute('aria-label')).map((b) => b.outerHTML.slice(0, 200))") }); }, { keepScroll: true });
@@ -290,26 +314,26 @@ try {
     await step("account-create-account", async () => { if (await has("button", "Back")) await click("Back").catch(() => {}); if (await has("button", "Create an account")) await click("Create an account"); await h.pause(1000); }, { keepScroll: true, small: true });
     await closeOverlay().catch(() => {});
     await step("account-after-close", null, { keepScroll: true });
-  }
+  });
 
   // ---------------- Help ----------------
-  if (want("help")) {
+  await phase("help", async () => {
     await step("help-page", async () => { await click("Help"); await h.pause(1500); }, { small: true });
     await step("help-all-disclosures-open", async () => { await s.run("document.querySelectorAll('details').forEach((d) => { d.open = true; });"); });
     await closeOverlay().catch(() => {});
     if (await has("button", "Back")) await click("Back").catch(() => {});
-  }
+  });
 
   // ---------------- ChaosX chat ----------------
-  if (want("chat")) {
+  await phase("chat", async () => {
     await home().catch(() => {});
     await step("chat-bubble-open", async () => { await click("Chat with ChaosX Bot"); await h.pause(6000); }, { keepScroll: true, small: true });
     await step("chat-bubble-state", async () => { await log({ id: "chat-state", state: await s.run("return document.querySelector('.cx-root')?.getAttribute('data-state') ?? null"), text: await s.run("return document.querySelector('.cx-root')?.innerText?.slice(0, 600) ?? null") }); }, { keepScroll: true });
     await closeOverlay().catch(() => {});
-  }
+  });
 
   // ---------------- Import existing mod ----------------
-  if (want("import")) {
+  await phase("import", async () => {
     const fixture = await mods("fixture_mod");
     await mkdir(join(fixture, "common", "national_focus"), { recursive: true }); await mkdir(join(fixture, "events"), { recursive: true }); await mkdir(join(fixture, "localisation", "english"), { recursive: true });
     await writeFile(join(fixture, "descriptor.mod"), 'version="1.0"\ntags={\n\t"Alternative History"\n}\nname="Fixture Mod"\nsupported_version="1.16.*"\n');
@@ -328,15 +352,15 @@ try {
     await step("import-fixture-scan", async () => { await s.fill("Project folder", fixture); await h.pause(500); await click("Next"); await h.pause(8000); }, { small: true });
     for (let i = 0; i < 4; i += 1) {
       const before = await title();
-      const nextOk = await s.run("return [...document.querySelectorAll('.footer-bar button, button')].some((b) => /^(Next|Continue|Confirm)/.test(b.innerText.trim()) && !b.disabled);");
+      const nextOk = await s.run("return [...document.querySelectorAll('.footer-bar button, button')].some((b) => /^(Next|Continue|Confirm|Review with)/.test(b.innerText.trim()) && !b.disabled);");
       if (!nextOk) { await log({ id: `import-stuck-on-${before}` }); break; }
-      await step(`import-next-${i + 1}`, async () => { const b = await s.run("return [...document.querySelectorAll('button')].find((b) => /^(Next|Continue|Confirm)/.test(b.innerText.trim()) && !b.disabled);"); await s.run("arguments[0].click();", b); await h.pause(6000); });
+      await step(`import-next-${i + 1}`, async () => { const b = await s.run("return [...document.querySelectorAll('.footer-bar button, button')].find((b) => /^(Next|Continue|Confirm|Review with)/.test(b.innerText.trim()) && !b.disabled);"); await s.run("arguments[0].click();", b); await h.pause(8000); });
       if ((await title()) === "Coding environments") break;
     }
-  }
+  });
 
   // ---------------- Other error states ----------------
-  if (want("errors")) {
+  await phase("errors", async () => {
     await home().catch(() => {});
     await step("error-manage-not-set-up-folder", async () => { await click("Manage an existing project"); await h.pause(1000); if (await s.run("return !!window.__e2e.byLabel('Project folder')[0]")) { await s.fill("Project folder", await mods("not_a_mod")); await click("Next").catch(() => {}); await h.pause(3000); } });
     await home().catch(() => {});
@@ -345,7 +369,7 @@ try {
       await s.fill("Mod name", "Free Path Mod"); await s.fill("Mod description", "A short test of the free planning path.");
       await click("Next"); await h.pause(45_000);
     });
-  }
+  });
 } finally {
   const finalOpened = await opened().catch(() => []);
   await log({ event: "done", opened: finalOpened });

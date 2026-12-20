@@ -14,6 +14,7 @@ exec env -i \
   HOME="$HOME" PATH="/usr/bin:/bin:/usr/local/bin" LANG="${LANG:-C.UTF-8}" \
   XDG_RUNTIME_DIR="$RT" GDK_BACKEND=x11 NO_AT_BRIDGE=1 \
   WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
+  SCREEN_AUDIT_SHOTS="${SCREEN_AUDIT_SHOTS:-}" \
   SCREEN_AUDIT_ROOT="$ROOT" \
   WEBKIT_DRIVER="${WEBKIT_DRIVER:-/usr/bin/WebKitWebDriver}" \
   APP_BINARY="${APP_BINARY:?set APP_BINARY to the unpacked app (see fetch-build.sh)}" \
