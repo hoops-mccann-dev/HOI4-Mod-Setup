@@ -57,6 +57,20 @@ describe("ChaosXChatEmbed", () => {
     expect(onSignIn).toHaveBeenCalled();
   });
 
+  it("draws the launcher's three dots on the centre of the bubble and of the button", async () => {
+    setup(() => ({ status: 401 }));
+    const launcher = await screen.findByRole("button", { name: "Chat with ChaosX Bot" });
+    const [bubble, dots] = [...launcher.querySelectorAll("svg path")].map((path) => path.getAttribute("d") ?? "");
+    // The bubble is a circle of radius 8 around (12, 12), the middle of the 24-unit icon, drawn as arcs under 180 degrees,
+    // so the browser never has to stretch a radius and move the centre.
+    expect(bubble.startsWith("M12 4a8 8 0 0 1 8 8")).toBe(true);
+    expect([...bubble.matchAll(/[aA]8 8 0 (\d)/g)].map((m) => m[1])).toEqual(["0", "0", "0"]);
+    const points = [...dots.matchAll(/M([\d.]+) ([\d.]+)h\.01/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    expect(points).toHaveLength(3);
+    expect(points.every(([, y]) => y === 12)).toBe(true);
+    expect((points[0][0] + points[2][0]) / 2).toBe(12);
+  });
+
   it("says the chat is not available yet on a 404", async () => {
     setup(() => ({ status: 404, json: { error: { code: "not_found" } } }));
     act(() => { window.ChaosXChat!.open(); });
