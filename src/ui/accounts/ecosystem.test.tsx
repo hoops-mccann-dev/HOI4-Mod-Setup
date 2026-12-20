@@ -72,18 +72,24 @@ describe("Discord row", () => {
 });
 
 describe("Get help", () => {
-  it("signed out: opens the invite, and Link Discord opens the account page", async () => {
+  // Get help sits in a setup in progress, so nothing it opens may replace the setup's own tab (sameTab stays unset).
+  it("signed out: opens the invite, and Link Discord opens the account page in a new tab", async () => {
     await mount(() => json(200, {}), <GetHelp />, base, false);
     fireEvent.click(await screen.findByRole("link", { name: /Get help in Discord/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Link Discord" }));
-    expect(opened.calls).toEqual([["https://discord.gg/rAXesGcT2t", undefined], ["https://hoi4factory.app/account", true]]);
+    const link = screen.getByRole("link", { name: /^Link Discord/ });
+    expect(link).toHaveAttribute("href", "https://hoi4factory.app/account");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    expect(screen.queryByRole("button", { name: "Link Discord" })).toBeNull();
+    fireEvent.click(link);
+    expect(opened.calls).toEqual([["https://discord.gg/rAXesGcT2t", undefined], ["https://hoi4factory.app/account", undefined]]);
     expect(screen.getByText("Link your Discord account so ChaosX Bot knows where you got stuck.")).toBeInTheDocument();
   });
 
-  it("signed in: Link Discord starts the link and opens the returned URL", async () => {
+  it("signed in: Link Discord starts the link and opens the returned URL in a new tab", async () => {
     await mount(() => json(200, { url: "https://discord.com/oauth2/authorize?y=2" }), <GetHelp />);
     fireEvent.click(await screen.findByRole("button", { name: "Link Discord" }));
-    await waitFor(() => expect(opened.calls).toEqual([["https://discord.com/oauth2/authorize?y=2", true]]));
+    await waitFor(() => expect(opened.calls).toEqual([["https://discord.com/oauth2/authorize?y=2", undefined]]));
   });
 });
 

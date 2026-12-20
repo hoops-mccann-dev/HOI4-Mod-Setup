@@ -15,7 +15,8 @@ describe("Help page", () => {
     const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
     expect(headings).toEqual([...HELP_HEADINGS]);
     expect(screen.getByText("Link your Discord account so ChaosX Bot knows where you got stuck.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Link Discord" })).toBeInTheDocument();
+    // Signed out (no account services here), Link Discord is a link to the account page that opens a new tab.
+    expect(screen.getByRole("link", { name: /^Link Discord/ })).toHaveAttribute("target", "_blank");
     expect(screen.getByRole("button", { name: "Copy diagnostics" })).toBeInTheDocument();
     // The problem report is the last item.
     const last = screen.getAllByRole("region").at(-1);

@@ -1,5 +1,6 @@
 // Opens a page the way this edition does: the system browser in the desktop
-// app, a new tab (or the same tab, for a sign-in style hand-off) on the web.
+// app, a new tab (or the same tab, for a sign-in style hand-off from the
+// account page) on the web. Never the same tab from inside a setup flow.
 
 import { isTauriRuntime, openExternalUrlResult } from "../../lib/tauri";
 
