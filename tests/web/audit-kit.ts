@@ -387,6 +387,8 @@ export class Audit {
     // React may rebuild a control the audit already exercised; it is not
     // exercised twice.
     const seen = new Set<string>();
+    // The setup lives in this one page: a control that replaces it throws the person's work away.
+    const appOrigin = new URL(page.url()).origin;
     for (let pass = 0; pass < 4; pass += 1) {
       // Summaries last, so what they open is exercised before they close it again.
       const found = (await this.tag(scopes)).sort((left, right) => Number(left.kind === "summary") - Number(right.kind === "summary"));
@@ -426,6 +428,11 @@ export class Audit {
           await this.exercise(state, control, locator, where);
         } catch (error) {
           this.row(state, control.kind, control.label, "BLOCKED", String((error as Error).message).replace(/\s+/g, " ").slice(0, 420));
+        }
+        // Nothing after this can run on another site, so the scenario stops here and names the control.
+        if (new URL(page.url()).origin !== appOrigin) {
+          this.row(state, control.kind, control.label, "LEAVES-APP", `the page went to ${page.url()}`);
+          throw new Error(`${state}: ${control.kind} "${control.label}" replaced the setup page with ${page.url()}`);
         }
         const fresh = this.problems.slice(before);
         if (fresh.length > 0 && this.rows.length > 0) {

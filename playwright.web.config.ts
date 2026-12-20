@@ -7,6 +7,9 @@ export default defineConfig({
   timeout: 240_000,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
+  // One line per test as it ends, so a CI log shows which test is slow or stuck (the
+  // default CI reporter prints dots with no newline), and a report to download.
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: "http://127.0.0.1:4173/HOI4-Mod-Setup/app/",
     viewport: { width: 1280, height: 900 },
