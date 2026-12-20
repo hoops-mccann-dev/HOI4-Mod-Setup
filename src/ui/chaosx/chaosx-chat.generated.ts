@@ -17,6 +17,9 @@ export function installChaosXChat(): void {
   'use strict';
   if (window.ChaosXChat) return;
   var KEY = 'chaosx-chat-open';
+  // A question on its way and the unsent text live in this tab's session storage, so moving to another
+  // page (or between the site and the web edition) neither drops the answer nor the draft.
+  var PENDING = 'chaosx-chat-pending', DRAFT = 'chaosx-chat-draft', WAIT_MS = 180000, POLL_MS = 3000;
   var MAX = 2000;
   var CAPS = {
     rate_limited: 'You have sent 10 messages in the last hour. Wait a little, then ask again. Discord still works.',
@@ -26,7 +29,23 @@ export function installChaosXChat(): void {
   var cfg, root, launcher, panel, body, list, form, input, send, note, left, clearBtn, state = 'closed', loaded = false, busy = false;
 
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; }
-  function stored(v) { try { if (v === undefined) return localStorage.getItem(KEY) === '1'; void v; /* the app does not remember the open state */ } catch (e) { return false; } }
+  function stored(v) {
+    try {
+      if (v === undefined) { var mine = sessionStorage.getItem(KEY); return mine !== null ? mine === '1' : localStorage.getItem(KEY) === '1'; }
+      sessionStorage.setItem(KEY, v ? '1' : '0');
+      void v; /* the app does not remember the open state */
+    } catch (e) { return false; }
+  }
+  function tab(key, value) {
+    try {
+      if (value === undefined) return sessionStorage.getItem(key);
+      if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value);
+    } catch (e) { /* no storage: the chat still works on this page */ }
+    return null;
+  }
+  function pending() {
+    try { var p = JSON.parse(tab(PENDING) || 'null'); return p && typeof p.text === 'string' && typeof p.at === 'number' ? p : null; } catch (e) { return null; }
+  }
 
   // A small, safe markdown renderer: text is escaped first, then code, bold, links and lists are marked up.
   function esc(s) { return s.replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -119,8 +138,53 @@ export function installChaosXChat(): void {
       if (!msgs.length) addMessage({ role: 'note', text: 'Ask about HOI4 Agentic Setup, the other tools or your mod. ChaosX Bot sees which page you are on.' });
       msgs.forEach(addMessage);
       show('ready');
+      resume(msgs);
       if (root.classList.contains('open')) input.focus();
     });
+  }
+
+  // The answer to a question asked on another page: the service stores the question and the answer
+  // together once the answer is written, so it is in the conversation when it is done.
+  function answered(msgs, p) {
+    for (var i = msgs.length - 1; i >= 0; i--) {
+      var m = msgs[i];
+      if (m.role !== 'user' || m.text !== p.text) continue;
+      var at = Date.parse(m.at);
+      if (!isNaN(at) && at < p.at - 120000) return false;
+      return msgs.slice(i + 1).some(function (n) { return n.role === 'assistant'; });
+    }
+    return false;
+  }
+  var polling = null;
+  function resume(msgs) {
+    var p = pending();
+    if (!p || busy) return;
+    if (answered(msgs, p)) { tab(PENDING, null); return; }
+    if (Date.now() - p.at > WAIT_MS) { giveBack(p); return; }
+    busy = true; send.disabled = true;
+    var mine = addMessage({ role: 'user', text: p.text });
+    var wait = addMessage({ role: 'note', text: 'ChaosX Bot is writing...' }); wait.classList.add('cx-wait');
+    function done() { clearTimeout(polling); polling = null; busy = false; send.disabled = false; }
+    function poll() {
+      call('GET', '/assistant/conversation?limit=50').then(function (r) {
+        if (pending() === null) { done(); return; }
+        var fresh = r.ok && r.data && r.data.messages;
+        if (fresh && answered(fresh, p)) {
+          done(); tab(PENDING, null);
+          list.textContent = ''; fresh.forEach(addMessage);
+          return;
+        }
+        if (Date.now() - p.at > WAIT_MS || r.status === 401 || r.status === 403) { done(); wait.remove(); mine.remove(); giveBack(p); return; }
+        polling = setTimeout(poll, POLL_MS);
+      });
+    }
+    polling = setTimeout(poll, POLL_MS);
+  }
+  // No answer came: the question goes back into the box, so nothing typed is lost.
+  function giveBack(p) {
+    tab(PENDING, null);
+    if (!input.value) { input.value = p.text; tab(DRAFT, p.text); grow(); }
+    setNote('ChaosX Bot did not answer that question. Send it again.', true);
   }
 
   function context() {
@@ -139,9 +203,11 @@ export function installChaosXChat(): void {
     if (text.length > MAX) { setNote('A message can be up to ' + MAX + ' characters.', true); return; }
     busy = true; send.disabled = true; setNote('');
     var mine = addMessage({ role: 'user', text: text });
-    input.value = ''; grow();
+    input.value = ''; grow(); tab(DRAFT, null);
+    tab(PENDING, JSON.stringify({ text: text, at: Date.now() }));
     var wait = addMessage({ role: 'note', text: 'ChaosX Bot is writing...' }); wait.classList.add('cx-wait');
     call('POST', '/assistant/messages', { message: text, context: context() }).then(function (r) {
+      tab(PENDING, null);
       wait.remove(); busy = false; send.disabled = false;
       if (r.ok && r.data) {
         addMessage({ role: 'assistant', text: r.data.reply });
@@ -152,7 +218,7 @@ export function installChaosXChat(): void {
         return;
       }
       // Not sent: the text goes back into the box, so nothing typed is lost.
-      mine.remove(); input.value = text; grow();
+      mine.remove(); input.value = text; tab(DRAFT, text); grow();
       if (r.network) setNote(navigator.onLine ? 'The message was not sent. Try again.' : 'You are offline. The message was not sent.', true);
       else if (r.status === 401 || r.status === 403) show('signedout');
       else if (r.status === 404 || r.status === 405) show('unavailable');
@@ -173,7 +239,7 @@ export function installChaosXChat(): void {
     }
     clearTimeout(clearArmed); clearArmed = null; clearBtn.textContent = 'Clear chat';
     call('DELETE', '/assistant/conversation').then(function (r) {
-      if (r.ok || r.status === 204) { list.textContent = ''; addMessage({ role: 'note', text: 'The conversation is cleared, here and in Discord.' }); }
+      if (r.ok || r.status === 204) { tab(PENDING, null); list.textContent = ''; addMessage({ role: 'note', text: 'The conversation is cleared, here and in Discord.' }); }
       else setNote('The chat was not cleared. Try again.', true);
     });
   }
@@ -184,6 +250,7 @@ export function installChaosXChat(): void {
     root.classList.toggle('open', on);
     panel.hidden = !on;
     launcher.setAttribute('aria-expanded', on ? 'true' : 'false');
+    launcher.setAttribute('aria-label', on ? 'Close the chat' : 'Chat with ChaosX Bot');
     stored(on);
     if (on) {
       if (!loaded) load(); else if (state === 'ready') input.focus();
@@ -222,7 +289,7 @@ export function installChaosXChat(): void {
     launcher.setAttribute('aria-expanded', 'false');
     launcher.setAttribute('aria-controls', 'cx-panel');
     launcher.setAttribute('aria-label', 'Chat with ChaosX Bot');
-    launcher.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.2A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg>';
+    launcher.innerHTML = '<svg class="cx-i-chat" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.2A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg><svg class="cx-i-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
     panel = el('div', 'cx-panel');
     panel.id = 'cx-panel'; panel.hidden = true;
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-labelledby', 'cx-title');
@@ -247,7 +314,9 @@ export function installChaosXChat(): void {
     root.appendChild(panel); root.appendChild(launcher);
     document.body.appendChild(root);
     form.addEventListener('submit', onSend);
-    input.addEventListener('input', grow);
+    input.addEventListener('input', function () { grow(); tab(DRAFT, input.value || null); });
+    var draft = tab(DRAFT);
+    if (draft) input.value = draft;
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : onSend(e); } });
     launcher.addEventListener('click', function () { open(!root.classList.contains('open'), false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root.classList.contains('open')) { e.preventDefault(); open(false, true); } });
@@ -257,7 +326,9 @@ export function installChaosXChat(): void {
     window.addEventListener('resize', lift);
     if (window.ResizeObserver) new ResizeObserver(lift).observe(document.body);
     show('loading');
-    if (stored()) open(true, false); else lift();
+    // ?chat=open or #chat opens it, so the apps can link straight to the chat.
+    var ask = /[?&]chat=open\b/.test(location.search) || location.hash === '#chat';
+    if (ask || stored()) open(true, false); else lift();
   }
 
   function init(o) {
