@@ -1,0 +1,356 @@
+// Walks every screen of the real HOI4 Agentic Setup desktop app (CI build) and screenshots each state.
+// Linux: run through run-linux.sh (Xvfb, never WSLg):   run-linux.sh walk.mjs [--only phase,phase]
+// Windows (GitHub-hosted runner only): SCREEN_AUDIT_CANDIDATE_DIR=<artifact dir> node scripts/screen_audit/walk.mjs
+// Phases: home, providers, signin, flow, manage, account, help, chat, import, errors
+// Output: shots/NN-screen-state.png (+ -pN scroll segments, -960 small window), shots/states.jsonl, shots/walk-log.jsonl
+import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import * as h from "./helpers.mjs";
+
+const args = process.argv.slice(2);
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1].split(",") : null;
+const want = (phase) => !only || only.includes(phase);
+if (!only) { await rm(h.SHOTS, { recursive: true, force: true }); }
+await mkdir(h.SHOTS, { recursive: true });
+await rm(join(h.ROOT, "run", "opened.log"), { force: true });
+
+let counter = 0;
+const log = (entry) => appendFile(join(h.SHOTS, "walk-log.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
+const nn = () => String(++counter).padStart(2, "0");
+let s; let app;
+
+// One named state: run the actions, then capture. Errors are recorded and the walk goes on.
+async function step(name, actions, opts = {}) {
+  const id = `${nn()}-${name}${suffix}`;
+  try {
+    if (actions) await actions();
+    const st = await h.snap(s, id, opts);
+    await log({ id, ok: true, title: st.title, alerts: st.alerts.filter(Boolean) });
+    console.log(`OK ${id} — ${st.title}`);
+    return st;
+  } catch (error) {
+    console.log(`FAIL ${id}: ${error.message.slice(0, 300)}`);
+    await log({ id, ok: false, error: error.message.slice(0, 1000) });
+    try { await h.shot(s, `${id}-FAILED`); } catch { /* ignore */ }
+    return null;
+  }
+}
+const title = () => s.heading();
+const at = (t, ms = 30_000) => s.waitUntil(async () => (t instanceof RegExp ? t.test(await title() ?? "") : (await title()) === t), ms, `screen ${t}`);
+const has = (role, name) => s.has(role, name);
+const click = (name) => h.clickBtn(s, name);
+async function escape() { if (WINDOWS) await s.pressKey("Escape"); else h.xkey(app.display, "Escape"); await h.pause(400); }
+// Whole screen: Linux = the Xvfb root window, Windows = the desktop (shows browsers, Explorer, native dialogs).
+async function screenShot(name) { const file = join(h.SHOTS, `${String(counter).padStart(2, "0")}-${name}${suffix}-desktop.png`); if (WINDOWS) await win.desktopShot(file); else h.rootShot(`${String(counter).padStart(2, "0")}-${name}-desktop`, app.display); return file; }
+async function opened() { return WINDOWS ? win.windowList() : h.openedLog(); }
+async function closeOverlay() { for (const n of ["Close", "Cancel"]) if (await s.has("button", n)) { await click(n); return; } await escape(); }
+async function home() {
+  for (let i = 0; i < 8 && (await title()) !== "Start a mod project"; i += 1) {
+    await closeOverlay().catch(() => {});
+    if (await has("button", "Back")) await click("Back"); else break;
+  }
+}
+async function ownAiOpen() {
+  await s.run("const d = [...document.querySelectorAll('details')].find((el) => /Use my own AI|Hide/.test(el.querySelector('summary')?.innerText ?? '')); if (d && !d.open) d.querySelector('summary').click();");
+  await h.pause(400);
+}
+async function chooseProvider(value) { await ownAiOpen(); await s.selectOption("AI provider", value); await h.pause(800); }
+async function connectLocal() {
+  await chooseProvider("local");
+  await s.fill("Model", "e2e-planner");
+  await s.fill("Local model address", app.planner.endpoint);
+  await s.click("button", /^(Connect|Check) Local model$/); await h.pause(1500);
+}
+async function mods(...parts) { return join(app.profile, "mods", ...parts); }
+
+const WINDOWS = process.platform === "win32";
+const win = WINDOWS ? await import("./launch_windows.mjs") : null;
+const suffix = WINDOWS ? "-windows" : "";
+app = WINDOWS ? await win.launchApp("walk") : await h.launchApp("walk");
+s = app.s;
+await log({ event: "launched", display: app.display, binary: process.env.APP_BINARY });
+
+try {
+  // ---------------- Home ----------------
+  if (want("home")) {
+    await step("home", null, { small: true });
+    await step("home-how-this-works-open", () => h.clickSummary(s, "How this works"), { keepScroll: true });
+    await h.clickSummary(s, "How this works");
+    await step("home-own-ai-open-free", () => ownAiOpen(), { keepScroll: true });
+    await step("home-free-choose-another-model", () => h.openDetails(s, "Choose another free model"), { keepScroll: true });
+    await step("home-import-selected", () => click(/^Import existing mod/), { keepScroll: true });
+    await click(/^Create new mod/);
+    await step("home-continue-in-corner", () => h.scrollTo(s, "bottom"), { keepScroll: true });
+  }
+
+  // ---------------- AI provider choices ----------------
+  if (want("providers")) {
+    const providers = [["claude_account", "Claude (account)"], ["codex", "Codex"], ["gemini_account", "Gemini (account)"], ["grok_account", "Grok (account)"],
+      ["claude", "Claude API key"], ["kimi", "Kimi"], ["glm", "GLM"], ["deepseek", "DeepSeek"], ["gemini", "Gemini API key"], ["grok", "Grok API key"],
+      ["openrouter", "OpenRouter"], ["local", "Local model"], ["custom", "Other provider"]];
+    await step("provider-list-options", async () => { await ownAiOpen(); const opts = await s.run("return [...document.querySelector('select').options].map((o) => o.text);"); await log({ id: "provider-options", options: opts }); }, { keepScroll: true });
+    for (const [value] of providers) {
+      await step(`provider-${value.replace(/_/g, "-")}`, async () => { await chooseProvider(value); await s.run("document.querySelector('.provider-choice')?.scrollIntoView({block:'start'});"); }, { keepScroll: true, small: ["codex", "claude"].includes(value) });
+      if (await s.run("return [...document.querySelectorAll('summary')].some((el) => el.innerText.trim() === 'Advanced' && el.offsetParent);")) {
+        await step(`provider-${value.replace(/_/g, "-")}-advanced-open`, async () => { await h.openDetails(s, "Advanced"); }, { keepScroll: true });
+      }
+    }
+    // Offline error states (no real keys, nothing leaves the machine).
+    await step("provider-local-wrong-address-error", async () => {
+      await chooseProvider("local"); await s.fill("Model", "nothing-here"); await s.fill("Local model address", "http://127.0.0.1:9/v1");
+      await s.click("button", /^(Connect|Check) Local model$/); await h.pause(4000);
+    }, { keepScroll: true });
+    await step("provider-custom-unreachable-error", async () => {
+      await chooseProvider("custom"); await s.fill("Model", "fake-model");
+      await s.fill("Provider address", "http://127.0.0.1:9/v1");
+      const key = await s.run("return document.querySelector('input[type=password]');");
+      if (key) await s.run("window.__e2e.setValue(arguments[0], 'not-a-real-key-000');", key);
+      await s.click("button", /^Connect Other provider$/); await h.pause(5000);
+    }, { keepScroll: true });
+    await step("provider-claude-key-typed-masked", async () => {
+      await chooseProvider("claude");
+      const key = await s.run("return document.querySelector('input[type=password]');");
+      if (key) await s.run("window.__e2e.setValue(arguments[0], 'sk-ant-not-a-real-key');", key);
+    }, { keepScroll: true });
+    await chooseProvider("free");
+    await step("provider-free-selected", null, { keepScroll: true });
+  }
+
+  // ---------------- Account sign-ins (browser opening is logged, never performed) ----------------
+  if (want("signin")) {
+    await step("signin-codex-click-sign-in", async () => { await chooseProvider("codex"); await click("Sign in with ChatGPT"); await h.pause(6000); await screenShot("signin-codex"); await log({ id: "opened-after-codex", opened: await opened() }); }, { keepScroll: true });
+    await step("signin-codex-device-code", async () => { if (await has("button", "Use device code")) await click("Use device code"); await h.pause(5000); }, { keepScroll: true });
+    await step("signin-claude-account-install-hint", async () => { await chooseProvider("claude_account"); }, { keepScroll: true });
+    await step("signin-gemini-click-sign-in", async () => { await chooseProvider("gemini_account"); await click("Sign in to Gemini"); await h.pause(20000); await screenShot("signin-gemini"); await log({ id: "opened-after-gemini", opened: await opened() }); }, { keepScroll: true });
+    await step("signin-grok-click-sign-in", async () => { await chooseProvider("grok_account"); await click("Sign in to Grok"); await h.pause(15000); await screenShot("signin-grok"); await log({ id: "opened-after-grok", opened: await opened() }); }, { keepScroll: true });
+    await step("signin-openrouter-click-sign-in", async () => { await chooseProvider("openrouter"); await click("Sign in with OpenRouter"); await h.pause(4000); await screenShot("signin-openrouter"); await log({ id: "opened-after-openrouter", opened: await opened() }); }, { keepScroll: true });
+    await log({ id: "opened-after-signin", opened: await opened() });
+    await closeOverlay().catch(() => {});
+  }
+
+  // ---------------- New mod flow ----------------
+  if (want("flow")) {
+    await home();
+    await click(/^Create new mod/);
+    await connectLocal();
+    await step("home-local-model-connected", null, { keepScroll: true });
+    await step("describe-empty", async () => { await click("Continue"); await at("Describe the mod"); }, { small: true });
+    await step("describe-name-only-next-state", async () => { await s.fill("Mod name", "Audit Mod"); });
+    await step("describe-filled", async () => { await s.fill("Mod description", "An alternative-history mod focused on diplomacy in Europe."); });
+    await step("describe-add-context-open", async () => { await h.openDetails(s, "Add context"); });
+    await step("describe-analysis-preview-open", async () => { await h.openDetails(s, "Analysis input preview"); });
+    await step("describe-expand-description", async () => { await click("Expand description"); await h.pause(6000); });
+    // Planning with the loopback model
+    await step("identity", async () => { await click("Next"); await at("Project identity", 120_000); await h.pause(2500); }, { small: true });
+    await step("identity-edit-details-open", async () => { await h.clickSummary(s, "Edit details"); });
+    await step("identity-folders-filled", async () => {
+      await s.fill("Project folder", await mods("audit_mod"));
+      await s.fill("Launcher descriptor path", await mods("audit_mod.mod"));
+    });
+    // Back, then forward again
+    await step("nav-back-from-identity-to-describe", async () => { await click("Back"); await at("Describe the mod"); });
+    await step("nav-forward-again-to-identity", async () => {
+      const fwd = await s.run("return [...document.querySelectorAll('button')].filter((b) => /^(Next|Forward|Continue)/.test(b.innerText.trim())).map((b) => b.innerText.trim() + (b.disabled ? ' [disabled]' : ''));");
+      await log({ id: "forward-controls-on-describe-after-back", fwd });
+      await click("Next"); await at("Project identity", 120_000); await h.pause(1500);
+      // Planning may have reset the folders.
+      if (!(await s.run("return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Next' && !b.disabled);"))) {
+        await h.clickSummary(s, "Edit details").catch(() => {});
+        await s.fill("Project folder", await mods("audit_mod")); await s.fill("Launcher descriptor path", await mods("audit_mod.mod"));
+      }
+    });
+    await step("clients", async () => { await click("Next"); await at("Coding environments"); await h.pause(1500); }, { small: true });
+    await step("clients-codex-ticked-use-anyway-prompt", async () => {
+      const box = await s.element("checkbox", /^Codex\b/); await s.run("arguments[0].click();", box); await h.pause(800);
+    }, { keepScroll: true });
+    await step("clients-codex-kept", async () => { if (await has("button", "Use it anyway")) await click("Use it anyway"); await s.run("document.querySelector('select')?.scrollIntoView({block:'center'})"); }, { keepScroll: true });
+    await step("clients-main-client-choice", async () => { if (await has("combobox", "Main client")) await s.selectOption("Main client", "codex"); });
+    await step("clients-image-generation-section", async () => { await s.run("document.querySelector('.environments-image-generation')?.scrollIntoView({block:'start'})"); }, { keepScroll: true, small: true });
+    await step("clients-image-another-service-open", async () => { await h.openDetails(s, "Use another picture service"); }, { keepScroll: true });
+    for (const [label, slug] of [["OpenAI Images API", "openai-api"], ["Google Gemini", "gemini"], ["ComfyUI (local server)", "comfyui"], ["OpenAI-compatible server", "openai-compatible"]]) {
+      await step(`clients-image-${slug}`, async () => { await s.check("radio", label); await h.pause(700); await s.run("document.querySelector('.environments-image-generation')?.scrollIntoView({block:'start'})"); }, { keepScroll: true });
+    }
+    await s.check("radio", "ChatGPT sign-in").catch(() => {});
+    await step("clients-image-generation-off", async () => { await s.check("checkbox", /^Let the AI make mod pictures/, false); await h.pause(500); await s.run("document.querySelector('.environments-image-generation')?.scrollIntoView({block:'start'})"); }, { keepScroll: true });
+    await s.check("checkbox", /^Let the AI make mod pictures/, true).catch(() => {});
+    await step("clients-check-again", async () => { await click("Check again"); await h.pause(2500); });
+
+    await step("components", async () => { await click("Next"); await at("Choose what to install"); await h.pause(1500); }, { small: true });
+    await step("components-customize-parts-open", async () => { await h.openDetails(s, "Customize parts"); });
+    await step("components-dependencies-open", async () => { await h.openDetails(s, "Dependencies and file list"); });
+    await step("components-source-version-open", async () => { await h.openDetails(s, "Choose source version"); });
+    await step("components-part-toggled-off", async () => {
+      await h.openDetails(s, "Customize parts");
+      const b = await s.run("return [...document.querySelectorAll('button[aria-pressed=true]')].find((x) => !x.disabled) ?? null;");
+      if (b) { await s.run("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", b); await h.pause(600); await s.run("arguments[0].click();", b); }
+    }, { keepScroll: true });
+
+    await step("workflows", async () => { await click("Next"); await at("Optional workflows"); await h.pause(1000); }, { small: true });
+    for (const [rx, slug] of [[/^3D models workflow/, "3d"], [/^Super Events workflow/, "super-events"], [/^ComfyUI portrait production/, "comfyui"]]) {
+      await step(`workflows-${slug}-on`, async () => { const sw = await s.element("switch", rx); await s.run("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", sw); await h.pause(800); });
+    }
+    await step("workflows-live-tools-row", async () => { const sw = await s.element("switch", /^HOI4 Live Tools/); await s.run("arguments[0].scrollIntoView({block:'center'});", sw); }, { keepScroll: true, small: true });
+    // Whatever comes between workflows and Git with the workflows on
+    let guard = 0;
+    await click("Next"); await h.pause(1500);
+    while ((await title()) !== "Choose Git setup" && guard++ < 6) {
+      const t = (await title()) ?? "untitled";
+      await step(`after-workflows-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, null, { small: guard === 1 });
+      if (t === "Live testing" && await has("radio", /^None /)) await s.check("radio", /^None /);
+      if (!(await s.run("return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Next' && !b.disabled);"))) { await log({ id: `next-disabled-on-${t}` }); break; }
+      await click("Next"); await h.pause(1500);
+    }
+    // Turn the workflows off again so the install stays small: go back to workflows.
+    await step("nav-back-to-workflows-from-git", async () => { for (let i = 0; i < 6 && (await title()) !== "Optional workflows"; i += 1) await click("Back"); });
+    for (const rx of [/^3D models workflow/, /^Super Events workflow/, /^ComfyUI portrait production/]) {
+      const sw = await s.element("switch", rx); if ((await s.run("return arguments[0].getAttribute('aria-checked')", sw)) === "true") await s.run("arguments[0].click();", sw);
+    }
+    await step("nav-sidebar-after-back", async () => { await log({ id: "sidebar", rail: await s.run("return [...document.querySelectorAll('nav li, .rail li, .step-rail li, aside li')].map((li) => li.innerText.replace(/\\s+/g,' ') + ' ' + (li.className || ''))") }); }, { keepScroll: true });
+    for (let i = 0; i < 6 && (await title()) !== "Choose Git setup"; i += 1) { if ((await title()) === "Live testing" && await has("radio", /^None /)) await s.check("radio", /^None /); await click("Next"); await h.pause(1200); }
+    await step("git", async () => { await at("Choose Git setup"); }, { small: true });
+    await step("git-branch-first-commit-open", async () => { await h.openDetails(s, "Branch and first commit"); });
+    await step("git-push-existing-remote", async () => { await s.check("radio", /^Push to an existing remote/); await h.pause(500); });
+    await step("git-create-public-github", async () => { await s.check("radio", /^Create a public GitHub repository/); await h.pause(500); });
+    await step("git-skip", async () => { await s.check("radio", /^Skip Git setup/); await h.pause(500); });
+    await s.check("radio", /^Initialize a Git repository/); await s.check("radio", /^Keep this project local/);
+
+    await step("review-preparing", async () => { await click("Next"); await at("Review changes"); await h.pause(1500); });
+    await step("review", async () => { await s.waitUntil(() => s.isEnabled("button", "Start installation"), 15 * 60_000, "reviewed plan"); await h.pause(1000); }, { small: true });
+    await step("review-files-open", async () => { await s.run("document.querySelectorAll('.content-scroll details').forEach((d) => { d.open = true; });"); });
+    await step("review-back-then-forward", async () => { await click("Back"); await h.pause(1000); await log({ id: "after-review-back", title: await title() }); await click("Next"); await at("Review changes"); await s.waitUntil(() => s.isEnabled("button", "Start installation"), 15 * 60_000, "reviewed plan again"); });
+    // Install with progress captures
+    await click("Start installation");
+    let lastKey = ""; let shots = 0;
+    for (let i = 0; i < 200; i += 1) {
+      const t = await title();
+      const progress = await s.run("return (document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') ?? '') + '|' + (document.querySelector('.content-scroll')?.innerText.split('\\n').slice(0,6).join(' ') ?? '')");
+      const key = `${t}|${progress.slice(0, 60)}`;
+      if (key !== lastKey && shots < 6 && /Install/.test(t ?? "")) { await step(`install-progress-${++shots}`, null, { keepScroll: true, small: shots === 1 }); lastKey = key; }
+      if (await s.run("return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Continue' && !b.disabled);")) { await step("install-finished-continue", null, { small: true }); await click("Continue"); }
+      if (/Setup complete|Project ready/.test(t ?? "")) break;
+      await h.pause(2500);
+    }
+    await step("ready-checking", null, { keepScroll: true });
+    await step("ready", async () => { await s.waitUntil(async () => !/Checking readiness/.test(await s.text()), 5 * 60_000, "readiness"); await h.pause(1000); }, { small: true });
+    await step("ready-details-open", async () => { await s.run("document.querySelectorAll('.content-scroll details').forEach((d) => { d.open = true; });"); });
+    await step("ready-open-in-client-click", async () => { const b = await s.run("return [...document.querySelectorAll('button')].find((x) => /^Open in/.test(x.innerText.trim())) ?? null;"); if (b) { await s.run("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", b); await h.pause(3000); await screenShot("ready-open-in-client"); } }, { keepScroll: true });
+    await step("ready-copy-mod-folder", async () => { if (await has("button", "Copy mod folder")) await click("Copy mod folder"); await h.pause(500); }, { keepScroll: true });
+  }
+
+  // ---------------- Manage installation ----------------
+  if (want("manage")) {
+    if (!(await has("button", "Manage installation"))) await log({ id: "manage-skipped", reason: "no installed project in this run" });
+    else {
+      await step("manage-overview", async () => { await click("Manage installation"); await at("Update and repair"); await h.pause(1000); }, { small: true });
+      await step("manage-installed-parts-open", async () => { await h.openDetails(s, "Installed parts"); });
+      await step("manage-what-is-sent-open", async () => { await h.openDetails(s, "What is sent"); });
+      await step("manage-show-what-was-sent", async () => { await click("Show what was sent"); await h.pause(1000); }, { keepScroll: true });
+      await closeOverlay().catch(() => {});
+      await step("manage-add-remove-parts", async () => { await click(/^Add or remove parts/); await h.pause(1500); }, { small: true });
+      await home().catch(() => {});
+      // back to manage via Home > Manage an existing project if needed
+      if ((await title()) !== "Update and repair") {
+        await step("manage-from-home-picker", async () => { if ((await title()) === "Start a mod project") { await click("Manage an existing project"); await h.pause(1500); } });
+        if (await s.run("return !!window.__e2e.byLabel('Project folder')[0]")) { await s.fill("Project folder", await mods("audit_mod")); await h.pause(500); await step("manage-picker-filled", null); await click("Next").catch(() => {}); await h.pause(2000); }
+      }
+      await step("manage-overview-again", async () => { await at("Update and repair", 30_000); });
+      await step("manage-update-everything-review", async () => { await click(/^Update everything/); await h.pause(3000); await s.waitUntil(async () => !(await s.text()).includes("Preparing changes"), 10 * 60_000, "update review"); }, { small: true });
+      await step("manage-update-back", async () => { await click("Back"); await h.pause(1500); });
+      // Repair: remove one installed skill file, then restore it
+      const { readdir, rm: rmf } = await import("node:fs/promises");
+      const skills = join(await mods("audit_mod"), ".agents", "skills");
+      try { const first = (await readdir(skills))[0]; await rmf(join(skills, first, "SKILL.md"), { force: true }); await log({ id: "repair-removed", file: `${first}/SKILL.md` }); } catch (e) { await log({ id: "repair-remove-failed", error: e.message }); }
+      if ((await title()) !== "Update and repair") await at("Update and repair", 30_000).catch(() => {});
+      await step("manage-repair-review", async () => { await click(/^Repair installation/); await h.pause(3000); await s.waitUntil(async () => !(await s.text()).includes("Preparing changes"), 10 * 60_000, "repair review"); });
+      await step("manage-repair-result", async () => {
+        const b = await s.run("return [...document.querySelectorAll('button')].find((x) => /^(Repair|Start|Apply|Install)/.test(x.innerText.trim()) && !x.disabled && x.closest('.footer-bar')) ?? null;");
+        if (b) await s.run("arguments[0].click();", b);
+        await s.waitUntil(async () => /complete|Updated/i.test(await title() ?? ""), 10 * 60_000, "repair result");
+      }, { small: true });
+      await step("manage-remove-components", async () => { await home().catch(() => {}); if ((await title()) === "Start a mod project") { await click("Manage an existing project"); await h.pause(1000); if (await s.run("return !!window.__e2e.byLabel('Project folder')[0]")) { await s.fill("Project folder", await mods("audit_mod")); await click("Next"); } await at("Update and repair", 30_000); } await click(/^Remove components/); await h.pause(1500); });
+      await step("manage-remove-components-back", async () => { await click("Back"); await h.pause(1000); });
+      await step("manage-recover-when-nothing-to-recover", async () => { if ((await title()) !== "Update and repair") return; await click(/^Recover interrupted setup/); await h.pause(2000); });
+    }
+  }
+
+  // ---------------- Account panel (signed out), settings ----------------
+  if (want("account")) {
+    await home().catch(() => {});
+    await step("account-signed-out", async () => { await click("Account"); await h.pause(1500); }, { small: true });
+    await step("account-unnamed-buttons", async () => { await log({ id: "account-buttons", html: await s.run("return [...document.querySelectorAll('[role=dialog] button, .account-area button')].filter((b) => !b.innerText.trim() && !b.getAttribute('aria-label')).map((b) => b.outerHTML.slice(0, 200))") }); }, { keepScroll: true });
+    await step("account-advanced-settings-open", async () => { await h.openDetails(s, "Advanced settings"); }, { keepScroll: true });
+    await step("account-sign-in-empty-submit", async () => { await click("Sign in"); await h.pause(1200); }, { keepScroll: true });
+    await step("account-sign-in-server-unreachable", async () => {
+      await s.fill("Server address", "http://127.0.0.1:9");
+      const email = await s.run("return document.querySelector('input[type=email]');"); if (email) await s.run("window.__e2e.setValue(arguments[0], 'nobody@example.invalid');", email);
+      const pw = await s.run("return document.querySelector('input[type=password]');"); if (pw) await s.run("window.__e2e.setValue(arguments[0], 'placeholder-not-a-password');", pw);
+      await click("Sign in"); await h.pause(4000);
+    }, { keepScroll: true });
+    await step("account-forgot-password", async () => { await click("Forgot your password?"); await h.pause(1000); }, { keepScroll: true });
+    await step("account-create-account", async () => { if (await has("button", "Back")) await click("Back").catch(() => {}); if (await has("button", "Create an account")) await click("Create an account"); await h.pause(1000); }, { keepScroll: true, small: true });
+    await closeOverlay().catch(() => {});
+    await step("account-after-close", null, { keepScroll: true });
+  }
+
+  // ---------------- Help ----------------
+  if (want("help")) {
+    await step("help-page", async () => { await click("Help"); await h.pause(1500); }, { small: true });
+    await step("help-all-disclosures-open", async () => { await s.run("document.querySelectorAll('details').forEach((d) => { d.open = true; });"); });
+    await closeOverlay().catch(() => {});
+    if (await has("button", "Back")) await click("Back").catch(() => {});
+  }
+
+  // ---------------- ChaosX chat ----------------
+  if (want("chat")) {
+    await home().catch(() => {});
+    await step("chat-bubble-open", async () => { await click("Chat with ChaosX Bot"); await h.pause(6000); }, { keepScroll: true, small: true });
+    await step("chat-bubble-state", async () => { await log({ id: "chat-state", state: await s.run("return document.querySelector('.cx-root')?.getAttribute('data-state') ?? null"), text: await s.run("return document.querySelector('.cx-root')?.innerText?.slice(0, 600) ?? null") }); }, { keepScroll: true });
+    await closeOverlay().catch(() => {});
+  }
+
+  // ---------------- Import existing mod ----------------
+  if (want("import")) {
+    const fixture = await mods("fixture_mod");
+    await mkdir(join(fixture, "common", "national_focus"), { recursive: true }); await mkdir(join(fixture, "events"), { recursive: true }); await mkdir(join(fixture, "localisation", "english"), { recursive: true });
+    await writeFile(join(fixture, "descriptor.mod"), 'version="1.0"\ntags={\n\t"Alternative History"\n}\nname="Fixture Mod"\nsupported_version="1.16.*"\n');
+    await writeFile(join(fixture, "events", "fixture_events.txt"), "add_namespace = fixture\ncountry_event = { id = fixture.1 is_triggered_only = yes option = { name = fixture.1.a } }\n");
+    await writeFile(join(fixture, "localisation", "english", "fixture_l_english.yml"), "\uFEFFl_english:\n fixture.1.a:0 \"OK\"\n");
+    await writeFile(join(fixture, "common", "national_focus", "fixture.txt"), "focus_tree = { id = fixture_tree }\n");
+    const empty = await mods("not_a_mod"); await mkdir(empty, { recursive: true });
+
+    await home().catch(() => {});
+    await click(/^Import existing mod/);
+    await connectLocal().catch(() => {});
+    await step("import-choose-folder", async () => { await click("Continue"); await h.pause(1500); }, { small: true });
+    await step("import-browse-native-dialog", async () => { await click("Browse project folder"); await h.pause(2500); await screenShot("import-browse-native-dialog"); await escape(); await h.pause(800); }, { keepScroll: true });
+    await step("import-not-a-mod-scan", async () => { await s.fill("Project folder", empty); await h.pause(500); await click("Next"); await h.pause(5000); });
+    await step("import-not-a-mod-back", async () => { await click("Back"); await h.pause(1000); });
+    await step("import-fixture-scan", async () => { await s.fill("Project folder", fixture); await h.pause(500); await click("Next"); await h.pause(8000); }, { small: true });
+    for (let i = 0; i < 4; i += 1) {
+      const before = await title();
+      const nextOk = await s.run("return [...document.querySelectorAll('.footer-bar button, button')].some((b) => /^(Next|Continue|Confirm)/.test(b.innerText.trim()) && !b.disabled);");
+      if (!nextOk) { await log({ id: `import-stuck-on-${before}` }); break; }
+      await step(`import-next-${i + 1}`, async () => { const b = await s.run("return [...document.querySelectorAll('button')].find((b) => /^(Next|Continue|Confirm)/.test(b.innerText.trim()) && !b.disabled);"); await s.run("arguments[0].click();", b); await h.pause(6000); });
+      if ((await title()) === "Coding environments") break;
+    }
+  }
+
+  // ---------------- Other error states ----------------
+  if (want("errors")) {
+    await home().catch(() => {});
+    await step("error-manage-not-set-up-folder", async () => { await click("Manage an existing project"); await h.pause(1000); if (await s.run("return !!window.__e2e.byLabel('Project folder')[0]")) { await s.fill("Project folder", await mods("not_a_mod")); await click("Next").catch(() => {}); await h.pause(3000); } });
+    await home().catch(() => {});
+    await step("error-free-model-planning", async () => {
+      await click(/^Create new mod/); await chooseProvider("free"); await click("Continue"); await at("Describe the mod");
+      await s.fill("Mod name", "Free Path Mod"); await s.fill("Mod description", "A short test of the free planning path.");
+      await click("Next"); await h.pause(45_000);
+    });
+  }
+} finally {
+  const finalOpened = await opened().catch(() => []);
+  await log({ event: "done", opened: finalOpened });
+  await writeFile(join(h.SHOTS, `opened${suffix}.txt`), finalOpened.join("\n") + "\n");
+  if (WINDOWS) await app.close().catch(() => {}); else await s.close().catch(() => {});
+  await app.planner.close().catch(() => {});
+}
+console.log("walk finished");

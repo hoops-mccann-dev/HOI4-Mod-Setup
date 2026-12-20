@@ -1,0 +1,105 @@
+name: Screen audit
+
+# Walks every screen of a CI-built desktop app (no source build) and uploads a full-window screenshot of each state.
+# The build comes from another workflow run: pass its id when dispatching, or keep scripts/screen_audit/BUILD_RUN_ID.
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: "CI run id whose hoi4-mod-setup-ci-* artifacts are walked (empty: scripts/screen_audit/BUILD_RUN_ID)"
+        required: false
+        type: string
+  push:
+    branches:
+      - "tools/screen-audit"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: screen-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Screen audit (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Pick the build
+        shell: bash
+        env:
+          INPUT_RUN: ${{ inputs.build_run_id }}
+        run: |
+          id="${INPUT_RUN:-$(tr -d '[:space:]' < scripts/screen_audit/BUILD_RUN_ID)}"
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo "bad run id: $id" >&2; exit 1; }
+          echo "BUILD_RUN_ID=$id" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hoi4-mod-setup-ci-windows-x64
+          path: dist/release
+          run-id: ${{ env.BUILD_RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Install test dependencies
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+      - name: Walk every screen
+        env:
+          SCREEN_AUDIT_CANDIDATE_DIR: ${{ github.workspace }}/dist/release
+        run: node scripts/screen_audit/walk.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screen-audit-windows
+          path: test-results/screen-audit/shots
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux:
+    name: Screen audit (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Pick the build
+        env:
+          INPUT_RUN: ${{ inputs.build_run_id }}
+        run: |
+          id="${INPUT_RUN:-$(tr -d '[:space:]' < scripts/screen_audit/BUILD_RUN_ID)}"
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo "bad run id: $id" >&2; exit 1; }
+          echo "BUILD_RUN_ID=$id" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hoi4-mod-setup-ci-linux-x64
+          path: dist/release
+          run-id: ${{ env.BUILD_RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Install the runtime the app needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb xauth dbus-x11 webkit2gtk-driver libwebkit2gtk-4.1-0 xdg-utils imagemagick xdotool gnome-keyring
+      - name: Walk every screen
+        run: |
+          deb="$(find dist/release/packages/deb -maxdepth 1 -name '*.deb' | head -1)"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/app"
+          APP_BINARY="$RUNNER_TEMP/app/usr/bin/hoi4-mod-setup" bash scripts/screen_audit/run-linux.sh scripts/screen_audit/walk.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screen-audit-linux
+          path: test-results/screen-audit/shots
+          if-no-files-found: warn
+          retention-days: 14
