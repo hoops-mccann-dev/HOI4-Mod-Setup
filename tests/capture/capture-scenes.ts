@@ -94,7 +94,7 @@ export const captureScenes: CaptureScene[] = [
   { ...centrepiece, id: "centrepiece-open-in-not-verified", backend: { open_in_coding_environment: claudeCommand }, patch: { primaryCodingEnvironment: "claude_code", additionalCodingEnvironments: [] }, steps: [{ click: "Open in" }] },
   // Start
   { id: "home-welcome", scenario: "welcome" },
-  { id: "provider-choice-own", scenario: "provider", steps: [{ open: "Claude API key" }] },
+  { id: "provider-choice-own", scenario: "provider", steps: [{ open: "Use an API key" }] },
   { id: "provider-choice-free", scenario: "welcome", steps: [{ open: "Use my own AI" }] },
   // Setup steps
   { id: "step-description", scenario: "description" },

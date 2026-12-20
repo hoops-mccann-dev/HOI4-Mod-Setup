@@ -27,8 +27,9 @@ test("Git: the remote fields sit under the push choice and a missing URL says wh
 test("API keys stay hidden until Show is chosen, and the field says what to paste", async ({ page }) => {
   await openScene(page, "welcome");
   await page.locator("details.provider-choice > summary").click();
-  await page.getByLabel("AI provider").selectOption("claude");
-  const key = page.getByLabel(/API key$/).first();
+  await page.getByLabel("AI provider").selectOption({ label: "Claude" });
+  await page.getByRole("radio", { name: "Use an API key" }).check();
+  const key = page.getByLabel("Anthropic API key");
   await expect(key).toHaveAttribute("type", "password");
   await expect(key).toHaveAttribute("placeholder", /Paste your key/);
   await key.fill("sk-test-value");

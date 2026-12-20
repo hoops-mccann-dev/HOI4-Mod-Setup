@@ -134,6 +134,15 @@ function semanticAnalysisFixture() {
   };
 }
 
+/** Picks a vendor in the AI provider list, then, for a vendor offering both, its sign-in or API-key method. */
+function chooseProvider(vendor: string, method?: "Sign in with your account" | "Use an API key") {
+  const select = screen.getByLabelText("AI provider") as HTMLSelectElement;
+  const option = Array.from(select.options).find((candidate) => candidate.textContent === vendor);
+  if (!option) throw new Error(`no ${vendor} entry in the AI provider list`);
+  fireEvent.change(select, { target: { value: option.value } });
+  if (method) fireEvent.click(screen.getByRole("radio", { name: method }));
+}
+
 describe("HOI4 Agentic Setup wizard", () => {
   it("shows the ChaosX Bot chat launcher on the welcome screen", async () => {
     render(<App />);
@@ -834,7 +843,8 @@ describe("HOI4 Agentic Setup wizard", () => {
 
     const continueButton = screen.getByRole("button", { name: "Continue" });
     expect(continueButton).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("AI provider"), { target: { value: "claude" } });
+    chooseProvider("Claude", "Use an API key");
+    expect(screen.getByLabelText("AI provider")).toHaveValue("claude");
     expect(continueButton).toBeDisabled();
   });
 
@@ -851,7 +861,9 @@ describe("HOI4 Agentic Setup wizard", () => {
       expect(screen.getByLabelText("Reasoning effort")).toHaveValue("medium");
       expect(await screen.findByRole("button", { name: "Sign in to Claude" })).toBeEnabled();
       expect(screen.getByText(/never sees your Claude credentials/i)).toBeInTheDocument();
-      expect(screen.queryByLabelText(/API key/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Anthropic API key$/)).not.toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Sign in with your account" })).toBeChecked();
+      expect(screen.getByRole("radio", { name: "Use an API key" })).not.toBeChecked();
       expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
       expect(readAiAccount).toHaveBeenCalledWith("claude_account", "claude-haiku-5-5", "medium", "");
       expect(readCodexAccount).not.toHaveBeenCalled();
@@ -983,7 +995,7 @@ describe("HOI4 Agentic Setup wizard", () => {
     }
 
     render(<ControlledWelcome />);
-    fireEvent.change(screen.getByLabelText("AI provider"), { target: { value: "claude" } });
+    chooseProvider("Claude", "Use an API key");
 
     expect(screen.getByLabelText("Model")).toBeInTheDocument();
     expect(screen.getByLabelText("Provider address")).toBeInTheDocument();
@@ -1130,10 +1142,71 @@ describe("HOI4 Agentic Setup wizard", () => {
     }
 
     render(<ControlledWelcome />);
-    fireEvent.change(screen.getByLabelText("AI provider"), { target: { value: "claude" } });
+    chooseProvider("Claude", "Use an API key");
     fireEvent.click(screen.getByRole("button", { name: "Get Anthropic API key" }));
 
     await waitFor(() => expect(openExternalUrlResult).toHaveBeenCalledWith("https://platform.claude.com/settings/keys"));
+  });
+
+  describe("one provider entry per vendor", () => {
+    function ControlledWelcome() {
+      const [state, setState] = useState(welcomeState({ available: false, authenticated: false, auth_mode: "none", usage_limited: false }));
+      return <><Welcome state={state} update={(patch) => setState((current) => ({ ...current, ...patch }))} /><output data-testid="stored-provider">{state.aiProvider}</output></>;
+    }
+    const entries = () => Array.from((screen.getByLabelText("AI provider") as HTMLSelectElement).options).map((option) => option.textContent);
+
+    it("lists Gemini, Grok and Claude once each, with no separate account or API-key entries", () => {
+      render(<ControlledWelcome />);
+      const labels = entries();
+      for (const vendor of ["Gemini", "Grok", "Claude"]) expect(labels.filter((label) => label === vendor)).toHaveLength(1);
+      expect(labels.filter((label) => /gemini/i.test(label ?? ""))).toEqual(["Gemini"]);
+      expect(labels.some((label) => /\(account\)|API key/.test(label ?? ""))).toBe(false);
+      expect(new Set(labels).size).toBe(labels.length);
+      for (const single of ["Codex", "Kimi", "GLM", "DeepSeek"]) expect(labels).toContain(single);
+    });
+
+    it.each([
+      ["Gemini", "gemini_account", "gemini"],
+      ["Grok", "grok_account", "grok"],
+      ["Claude", "claude_account", "claude"],
+    ] as const)("offers both sign-in and an API key for %s and stores the matching provider id", (vendor, accountId, apiKeyId) => {
+      render(<ControlledWelcome />);
+      chooseProvider(vendor);
+      const methods = screen.getByRole("radiogroup", { name: `How to use ${vendor}` });
+      const signIn = within(methods).getByRole("radio", { name: "Sign in with your account" });
+      const apiKey = within(methods).getByRole("radio", { name: "Use an API key" });
+      expect(signIn).toBeChecked();
+      // One native radio group, so the arrow keys move between the two methods.
+      expect(signIn).toHaveAttribute("name", apiKey.getAttribute("name") ?? "");
+      expect(screen.getByTestId("stored-provider")).toHaveTextContent(accountId);
+
+      fireEvent.click(apiKey);
+      expect(apiKey).toBeChecked();
+      expect(screen.getByTestId("stored-provider")).toHaveTextContent(new RegExp(`^${apiKeyId}$`));
+      expect(screen.getByLabelText("AI provider")).toHaveValue(apiKeyId);
+      expect(entries().filter((label) => label === vendor)).toHaveLength(1);
+
+      fireEvent.click(signIn);
+      expect(screen.getByTestId("stored-provider")).toHaveTextContent(accountId);
+    });
+
+    it("keeps the vendor chosen and flips the method when 'Use a Gemini API key instead' is used", () => {
+      enableTauriRuntime();
+      render(<ControlledWelcome />);
+      chooseProvider("Gemini");
+      fireEvent.click(screen.getByRole("button", { name: "Use a Gemini API key instead" }));
+      expect(screen.getByRole("radio", { name: "Use an API key" })).toBeChecked();
+      expect(screen.getByTestId("stored-provider")).toHaveTextContent(/^gemini$/);
+      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).selectedOptions[0]?.textContent).toBe("Gemini");
+    });
+
+    it("offers no method choice for a vendor with only one way in", () => {
+      render(<ControlledWelcome />);
+      chooseProvider("Kimi");
+      expect(screen.queryByRole("radiogroup", { name: /How to use/ })).toBeNull();
+      chooseProvider("Codex");
+      expect(screen.queryByRole("radiogroup", { name: /How to use/ })).toBeNull();
+    });
   });
 
   it("invalidates confirmed analysis when the source version changes", async () => {

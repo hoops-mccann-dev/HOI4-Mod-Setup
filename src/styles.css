@@ -184,6 +184,14 @@ a.button, a.button:hover { display: inline-flex; align-items: center; justify-co
   min-width: 0;
   margin: 0;
 }
+/* One vendor, two ways in: a segmented sign-in / API-key choice under the picker. */
+.provider-method { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; min-width: 0; }
+.provider-method-option { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; background: #0d1422; color: var(--text); font-weight: 600; cursor: pointer; }
+.provider-method-option > span { min-width: 0; overflow-wrap: anywhere; }
+.provider-method-option input { margin: 0; accent-color: var(--blue); }
+.provider-method-option:hover { border-color: #4a6290; }
+.provider-method-option.selected { border-color: var(--blue); background: rgba(61, 95, 216, .18); box-shadow: inset 0 0 0 1px var(--blue); }
+.provider-method-option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .provider-access { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; }
 .provider-access > p { margin: 0; overflow-wrap: anywhere; }
 .provider-access > .button-row { justify-content: flex-start; }
