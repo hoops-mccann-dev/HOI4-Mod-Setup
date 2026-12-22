@@ -288,7 +288,7 @@ try {
       await h.pause(2500);
     }
     await step("ready-checking", null, { keepScroll: true });
-    await step("ready", async () => { await s.waitUntil(async () => !/Checking readiness|Checking your setup/.test(await s.text()), 5 * 60_000, "readiness"); await h.pause(1000); }, { small: true });
+    await step("ready", async () => { await s.waitUntil(async () => !/Checking readiness|Checking your setup/.test(await s.text()), 5 * 60_000, "readiness"); await h.pause(1000); must((await title()) === "Setup complete", `a new setup ends on "Setup complete", not on "${await title()}"`); }, { small: true });
     await step("ready-client-button", async () => {
       const labels = await s.run("return [...document.querySelectorAll('.content-scroll button.primary, .content-scroll a.primary')].map((b) => b.innerText.trim())");
       if (/was not found on this computer/.test(await s.text())) must(!labels.some((l) => /^Open in/.test(l)), "Open in is not the main button when the client is missing");
@@ -371,6 +371,7 @@ try {
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Repair|Start|Apply|Install|Update)/.test(x.innerText.trim()) && !x.disabled) ?? null;");
       if (b) await s.run("arguments[0].click();", b);
       await s.waitUntil(async () => /complete|Updated|up to date/i.test(await title() ?? ""), 10 * 60_000, "repair result");
+      await s.waitUntil(async () => !/Checking readiness|Checking…/.test(await s.text()), 5 * 60_000, "the check after the repair");
     }, { small: true });
     await step("manage-after-result-back", async () => { if (await has("button", "Back to overview")) await click("Back to overview"); else if (await has("button", "Back")) await click("Back"); await h.pause(1000); });
     if ((await title()) !== "Update and repair" && await has("button", "Manage installation")) { await click("Manage installation"); await at("Update and repair").catch(() => {}); }
@@ -393,13 +394,44 @@ try {
       await step("reopened-update-confirmed", async () => { await click(/^Confirm .* suggestions$/); await h.pause(2000); }, { keepScroll: true });
     }
     await step("reopened-update-review", async () => { if (!(await reviewOpen())) await click("Review changes"); await s.waitUntil(async () => (await reviewOpen()) || /could not be prepared|is unavailable/.test(await s.text()), 10 * 60_000, "update review of a reopened mod or an error"); must(await reviewOpen(), "the update review of a reopened mod opens"); }, { small: true });
-    for (let i = 0; i < 4 && (await title()) !== "Update and repair"; i += 1) { await click("Back"); await h.pause(1500); }
+    if (/^Review the update/.test(await title() ?? "")) {
+      await step("reopened-update-result", async () => {
+        await click("Apply update");
+        await s.waitUntil(async () => /complete|Updated|up to date/i.test(await title() ?? "") || /could not|failed/i.test(await title() ?? ""), 10 * 60_000, "update result");
+        await s.waitUntil(async () => !/Checking readiness|Checking…/.test(await s.text()), 5 * 60_000, "the check after the update");
+        must(/complete|Updated|up to date/i.test(await title() ?? ""), `the update ends well, not on "${await title()}"`);
+      }, { small: true });
+      if (await has("button", "Back to overview")) { await click("Back to overview"); await h.pause(1500); }
+    }
+    for (let i = 0; i < 4 && (await title()) !== "Update and repair" && await has("button", "Back"); i += 1) { await click("Back"); await h.pause(1500); }
+    // A mod set up with the free model by 1.0.0 holds the address the free assistant had then. The first round is the control.
+    const { readFile: readLock, writeFile: writeLock } = await import("node:fs/promises");
+    const lockFile = join(await mods("audit_mod"), ".hoi4-mod-setup", "install.lock.json");
+    const originalLock = await readLock(lockFile, "utf8");
+    for (const [name, address] of [["free-model-lock-of-today", "https://assistant.hoi4factory.app/v1/chat/completions"], ["free-model-lock-of-1-0-0", "https://free-assistant.example.workers.dev/v1/chat/completions"]]) {
+      await step(name, async () => {
+        const lock = JSON.parse(originalLock);
+        const free = { provider: "free", model: "nvidia/nemotron-3.5-super-vl:free", reasoning_effort: "high", optimization_profile: "Free setup analysis" };
+        Object.assign(lock, { ai_provider: free.provider, ai_model: free.model, ai_reasoning_effort: free.reasoning_effort, ai_optimization_profile: free.optimization_profile, ai_endpoint: address });
+        Object.assign(lock.codex_analysis, free, { auth_mode: "shared_free" });
+        await writeLock(lockFile, JSON.stringify(lock, null, 2) + "\n");
+        await at("Update and repair"); await click(/^Repair installation/);
+        await s.waitUntil(async () => /^Review the repair|up to date/.test(await title() ?? "") || /unavailable|could not/.test(await s.text()), 5 * 60_000, "repair review or an error");
+        must(/^Review the repair|up to date/.test(await title() ?? ""), `Repair works with the free model at ${new URL(address).host}`);
+      });
+      await writeLock(lockFile, originalLock);
+      for (let i = 0; i < 4 && (await title()) !== "Update and repair" && await has("button", "Back"); i += 1) { await click("Back"); await h.pause(1500); }
+    }
     await step("manage-remove-review", async () => {
       await click(/^Remove components/); await h.pause(2500);
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Review|Next|Continue)/.test(x.innerText.trim()) && !x.disabled) ?? null;");
       if (b && !/^Review the removal/.test(await title() ?? "")) { await h.shot(s, `${String(counter).padStart(2, "0")}-manage-remove-start${suffix}`); await s.run("arguments[0].click();", b); }
       await s.waitUntil(async () => /^(Review the removal|Resolve file conflicts)/.test(await title() ?? ""), 5 * 60_000, "removal review");
     }, { small: true });
+    await step("disabled-red-button-is-grey", async () => {
+      const colour = await s.run("const b = document.querySelector('.footer-bar .button.primary.danger'); if (!b) return 'no red button'; const was = b.disabled; b.style.transition = 'none'; b.disabled = true; const c = getComputedStyle(b).backgroundImage + ' ' + getComputedStyle(b).backgroundColor; b.disabled = was; return c;");
+      await log({ id: "disabled-red-button", colour }); must(colour === "no red button" || /^none/.test(colour), `a disabled red button is grey, not ${colour}`);
+    }, { keepScroll: true });
     await step("manage-remove-result", async () => {
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^Remove/.test(x.innerText.trim()) && !x.disabled) ?? null;");
       if (b) await s.run("arguments[0].click();", b);
