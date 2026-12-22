@@ -34,7 +34,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          npm install --no-save --silent wrangler@4.146.0
-          npx wrangler dev --config relay/proof-wrangler.toml --port 8787 > dev.log 2>&1 &
-          for i in $(seq 1 60); do grep -q "Ready on" dev.log && break; sleep 1; done
+          node --input-type=module -e 'import { checkRoutes } from "./relay/check-routes.mjs"; const get = async (url, key) => { const r = await fetch(url, { headers: key ? { authorization: "Bearer " + key } : {} }); return { status: r.status, text: await r.text() }; }; console.log("CHECK", JSON.stringify(await checkRoutes(["openrouter:z-ai/glm-5.3:free", "openrouter:google/gemma-4-31b-it:free"], get, { key: process.env.OPENROUTER_API_KEY })));'
           node relay/proof.mjs
