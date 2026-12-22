@@ -305,6 +305,16 @@ try {
         must(/^Review the repair/.test(await title() ?? ""), "Repair opens its review after an unconfirmed update review");
       });
       if (/^Review the repair/.test(await title() ?? "")) { await click("Back"); await at("Update and repair").catch(() => {}); }
+      const toggleCursor = async () => { await click(/^Add or remove parts/); await at("Change parts"); const box = await s.element("checkbox", /^Cursor/); await s.run("arguments[0].click();", box); await h.pause(700); };
+      await step("manage-parts-after-unconfirmed-update", async () => {
+        await toggleCursor(); await click("Review changes");
+        await s.waitUntil(async () => /^Review the/.test(await title() ?? "") || /could not be prepared|unavailable/.test(await s.text()), 5 * 60_000, "parts review or an error");
+        must(/^Review the/.test(await title() ?? ""), "Change parts opens its review after an unconfirmed update review");
+      }, { small: true });
+      await step("manage-parts-undone", async () => {
+        for (let i = 0; i < 3 && (await title()) !== "Update and repair"; i += 1) { await click("Back"); await h.pause(1500); }
+        await at("Update and repair"); await toggleCursor(); await click("Back"); await at("Update and repair");
+      });
       await step("manage-update-confirmed", async () => {
         await click(/^Update everything/); await h.pause(1500);
         if (await has("button", /^Run .* reanalysis$/)) { await click(/^Run .* reanalysis$/); }
