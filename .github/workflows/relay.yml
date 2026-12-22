@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: proof-free-e2e
+  group: proof-free-models
   cancel-in-progress: false
 
 jobs:
@@ -34,11 +34,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          umask 077
           npm install --no-save --silent wrangler@4.146.0
-          printf 'OPENROUTER_API_KEY="%s"\n' "$OPENROUTER_API_KEY" > relay/.dev.vars
-          for n in 1 2; do npx wrangler dev --config relay/e2e-$n.toml --port 879$n --inspector-port 923$n --persist-to state$n > dev$n.log 2>&1 & done
-          for n in 1 2; do for i in $(seq 1 60); do grep -q "Ready on" dev$n.log && break; sleep 1; done; done
-          node relay/proof-e2e.mjs
-          rm -f relay/.dev.vars
-          cat dev?.log | sed -e "s/$CLOUDFLARE_ACCOUNT_ID/ACCOUNT/g" | grep -iE "error|exception" | head -20 || true
+          npx wrangler dev --config relay/proof-wrangler.toml --port 8787 > dev.log 2>&1 &
+          for i in $(seq 1 60); do grep -q "Ready on" dev.log && break; sleep 1; done
+          node relay/proof.mjs
