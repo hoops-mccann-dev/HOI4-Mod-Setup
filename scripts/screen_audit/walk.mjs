@@ -92,6 +92,9 @@ async function connectLocal() {
   await s.fill("Local model address", app.planner.endpoint);
   await s.click("button", /^(Connect|Check) Local model$/); await h.pause(1500);
 }
+// A promise the screen has to keep. It fails the step, so the run turns red and names it.
+function must(ok, what) { if (!ok) throw new Error(`NOT TRUE: ${what}`); }
+const buttonOff = (name) => s.run("const b = [...document.querySelectorAll('button')].find((x) => x.innerText.trim() === arguments[0]); return !b || b.disabled;", name);
 async function mods(...parts) { return join(app.profile, "mods", ...parts); }
 
 const WINDOWS = process.platform === "win32";
@@ -163,9 +166,16 @@ try {
   await phase("flow", async () => {
     await home();
     await click(/^Create new mod/);
+    await step("home-local-model-nothing-answers", async () => {
+      await chooseProvider("local"); await s.fill("Model", "e2e-planner"); await s.fill("Local model address", "http://127.0.0.1:9/v1/chat/completions");
+      await s.click("button", /^(Connect|Check) Local model$/); await h.pause(5000);
+      must(!/Local model is connected/.test(await s.text()), "nothing listens on the address, so the app does not say connected");
+      must(await buttonOff("Continue"), "Continue stays off without a working assistant");
+    }, { keepScroll: true });
     await connectLocal();
     await step("home-local-model-connected", null, { keepScroll: true });
     await step("describe-empty", async () => { await click("Continue"); await at("Describe the mod"); }, { small: true });
+    await step("describe-starts-empty", async () => { must((await s.run("return [...document.querySelectorAll('.content-scroll input[type=text], .content-scroll input:not([type]), .content-scroll textarea')].slice(0, 2).map((e) => e.value).join('')")) === "", "a new mod starts with an empty name and description"); });
     await step("describe-name-only-next-state", async () => { await s.fill("Mod name", "Audit Mod"); });
     await step("describe-filled", async () => { await s.fill("Mod description", "An alternative-history mod focused on diplomacy in Europe."); });
     await step("describe-add-context-open", async () => { await h.openDetails(s, "Add context"); });
@@ -257,12 +267,16 @@ try {
       const progress = await s.run("return (document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') ?? '') + '|' + (document.querySelector('.content-scroll')?.innerText.split('\\n').slice(0,6).join(' ') ?? '')");
       const key = `${t}|${progress.slice(0, 60)}`;
       if (key !== lastKey && shots < 6 && /Install/.test(t ?? "")) { await step(`install-progress-${++shots}`, null, { keepScroll: true, small: shots === 1 }); lastKey = key; }
-      if (await s.run("return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Continue' && !b.disabled);")) { await step("install-finished-continue", null, { small: true }); await click("Continue"); }
+      if (await s.run("return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Continue' && !b.disabled);")) { await step("install-finished-needs-a-click", async () => must(false, "the install goes on to Ready without a click"), { small: true }); await click("Continue"); }
       if (/Setup complete|Project ready/.test(t ?? "")) break;
       await h.pause(2500);
     }
     await step("ready-checking", null, { keepScroll: true });
     await step("ready", async () => { await s.waitUntil(async () => !/Checking readiness/.test(await s.text()), 5 * 60_000, "readiness"); await h.pause(1000); }, { small: true });
+    await step("ready-client-button", async () => {
+      const labels = await s.run("return [...document.querySelectorAll('.content-scroll button.primary, .content-scroll a.primary')].map((b) => b.innerText.trim())");
+      if (/was not found on this computer/.test(await s.text())) must(!labels.some((l) => /^Open in/.test(l)), "Open in is not the main button when the client is missing");
+    }, { keepScroll: true });
     await step("ready-details-open", async () => { await s.run("document.querySelectorAll('.content-scroll details').forEach((d) => { d.open = true; });"); });
     await step("ready-open-in-client-click", async () => { const b = await s.run("return [...document.querySelectorAll('button')].find((x) => /^Open in/.test(x.innerText.trim())) ?? null;"); if (b) { await s.run("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", b); await h.pause(3000); await screenShot("ready-open-in-client"); } }, { keepScroll: true });
     await step("ready-copy-mod-folder", async () => { if (await has("button", "Copy mod folder")) await click("Copy mod folder"); await h.pause(500); }, { keepScroll: true });
@@ -280,15 +294,28 @@ try {
     await step("manage-add-remove-picture-service-open", async () => { await h.openDetails(s, "Use another picture service"); });
     await click("Back"); await at("Update and repair");
     await step("manage-update-everything", async () => { await click(/^Update everything/); await h.pause(3000); }, { small: true });
-    await step("manage-update-review", async () => { await click("Review changes"); await s.waitUntil(async () => /^Review the update|up to date/.test(await title() ?? ""), 10 * 60_000, "update review"); }, { small: true });
-    await step("manage-update-review-back", async () => { await click("Back"); await h.pause(1500); });
+    await step("manage-update-review", async () => { await click("Review changes"); await h.pause(6000);
+      // The first click may only scan the project; the assistant then reviews it before the real review opens.
+      if (await has("button", /^Run .* reanalysis$/)) { await h.shot(s, `${String(counter).padStart(2, "0")}-manage-update-needs-scan${suffix}`); await click(/^Run .* reanalysis$/); await s.waitUntil(() => has("button", "Run again"), 120_000, "project review"); await click("Review changes"); }
+      await s.waitUntil(async () => /^Review the update|up to date/.test(await title() ?? ""), 10 * 60_000, "update review"); }, { small: true });
+    await step("manage-update-review-back", async () => { if (/^Review the update/.test(await title() ?? "")) { await click("Back"); await at(/^(Update your setup|Update and repair)$/); } });
     await step("manage-update-back", async () => { if ((await title()) !== "Update and repair") await click("Back"); await h.pause(1500); });
     if ((await title()) !== "Update and repair") await at("Update and repair", 30_000).catch(() => {});
     // Repair: remove one installed skill file, then restore it through the UI.
     const { readdir, rm: rmf } = await import("node:fs/promises");
     const skills = join(await mods("audit_mod"), ".agents", "skills");
     try { const first = (await readdir(skills))[0]; await rmf(join(skills, first, "SKILL.md"), { force: true }); await log({ id: "repair-removed", file: `${first}/SKILL.md` }); } catch (e) { await log({ id: "repair-remove-failed", error: e.message }); }
+    await step("manage-repair-back-while-preparing", async () => {
+      await click(/^Repair installation/); await h.pause(300);
+      if (await has("button", "Back") && (await title()) === "Update and repair") { await s.run("const b = [...document.querySelectorAll('.footer-bar button')].find((x) => x.innerText.trim() === 'Back'); if (b && !b.disabled) b.click();"); }
+      const start = await title(); await h.pause(25_000); const end = await title();
+      await log({ id: "back-while-preparing", start, end });
+      must(start === "Update and repair" || start === end, `the app stays where Back led: ${start}, then ${end}`);
+      if (/^Review the repair/.test(end ?? "")) await click("Back");
+      await at("Update and repair");
+    });
     await step("manage-repair-review", async () => { await click(/^Repair installation/); await h.pause(3000); await s.waitUntil(async () => /^Review the repair|up to date/.test(await title() ?? ""), 10 * 60_000, "repair review"); }, { small: true });
+    await step("manage-repair-review-back", async () => { if (/^Review the repair/.test(await title() ?? "")) { await click("Back"); await at("Update and repair"); await click(/^Repair installation/); await at(/^Review the repair/, 10 * 60_000); } });
     await step("manage-repair-result", async () => {
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Repair|Start|Apply|Install|Update)/.test(x.innerText.trim()) && !x.disabled) ?? null;");
       if (b) await s.run("arguments[0].click();", b);
@@ -315,6 +342,7 @@ try {
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^Remove/.test(x.innerText.trim()) && !x.disabled) ?? null;");
       if (b) await s.run("arguments[0].click();", b);
       await s.waitUntil(async () => /removed/i.test(await title() ?? ""), 5 * 60_000, "removal result");
+      must(!/files? you changed/.test(await s.text()), "nobody changed a file, so none is called changed");
     }, { small: true });
     if (/removed/i.test(await title() ?? "")) return;
     await step("manage-home-overview-back", async () => { await click("Back"); await h.pause(1500); });
