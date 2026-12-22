@@ -20,6 +20,9 @@ const UPSTREAM = "https://openrouter.ai/api/v1/chat/completions";
 const ROUTE = "/v1/chat/completions";
 const APP_URL = "https://hoops-mccann-dev.github.io/HOI4-Mod-Setup/";
 
+// Only so that Cloudflare accepts this version after the one that created the class. Nothing here uses it.
+export { Meter } from "./meter.mjs";
+
 export default {
   async fetch(request, env) {
     return handle(request, env, fetch);

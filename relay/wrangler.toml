@@ -25,3 +25,12 @@ namespace_id = "4041"
   [ratelimits.simple]
   limit = 6
   period = 60
+
+# The newer relay created this class. A version without it is refused, so the way back keeps it, unused.
+[[durable_objects.bindings]]
+name = "METER"
+class_name = "Meter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Meter"]
