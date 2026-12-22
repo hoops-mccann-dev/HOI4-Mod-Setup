@@ -334,7 +334,13 @@ try {
         await click(/^Confirm .* suggestions$/); await h.pause(2000);
       }, { keepScroll: true });
     }
-    await step("manage-update-review", async () => { if (!(await reviewOpen())) await click("Review changes"); await s.waitUntil(reviewOpen, 10 * 60_000, "update review"); }, { small: true });
+    const reviewOrError = async (what) => { if (!(await reviewOpen())) { await click("Review changes"); await h.pause(3000); } await s.waitUntil(async () => (await reviewOpen()) || /could not be prepared|is unavailable/.test(await s.text()), 10 * 60_000, "update review or an error"); must(await reviewOpen(), what); };
+    // Repair and Change parts read the project again. Suggestions from before that must not be offered and then refused.
+    await step("manage-update-review-after-repair-detour", () => reviewOrError("the update review opens after a look at Repair and Change parts"), { small: true });
+    if (!(await reviewOpen()) && await has("button", "Run again")) {
+      await step("manage-update-run-again", async () => { await click("Run again"); await h.pause(2000); await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions"); await click(/^Confirm .* suggestions$/); await h.pause(2000); }, { keepScroll: true });
+      await step("manage-update-review", () => reviewOrError("the update review opens after Run again"), { small: true });
+    }
     await step("manage-update-review-back", async () => { if (/^Review the update/.test(await title() ?? "")) { await click("Back"); await at(/^(Update your setup|Update and repair)$/); } });
     await step("manage-update-back", async () => { if ((await title()) !== "Update and repair") await click("Back"); await h.pause(1500); });
     if ((await title()) !== "Update and repair") await at("Update and repair", 30_000).catch(() => {});
@@ -349,6 +355,8 @@ try {
       await log({ id: "back-while-preparing", start, end });
       must(start === "Update and repair" || start === end, `the app stays where Back led: ${start}, then ${end}`);
       if (/^Review the repair/.test(end ?? "")) await click("Back");
+      await h.pause(1000);
+      if (await has("button", "Manage installation")) await click("Manage installation");
       await at("Update and repair");
     });
     await step("manage-repair-review", async () => { await click(/^Repair installation/); await h.pause(3000); await s.waitUntil(async () => /^Review the repair|up to date/.test(await title() ?? ""), 10 * 60_000, "repair review"); }, { small: true });
@@ -376,7 +384,7 @@ try {
       await step("reopened-update-suggestions", async () => { await click(/^Run .* reanalysis$/); await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions"); }, { small: true });
       await step("reopened-update-confirmed", async () => { await click(/^Confirm .* suggestions$/); await h.pause(2000); }, { keepScroll: true });
     }
-    await step("reopened-update-review", async () => { if (!(await reviewOpen())) await click("Review changes"); await s.waitUntil(reviewOpen, 10 * 60_000, "update review of a reopened mod"); }, { small: true });
+    await step("reopened-update-review", async () => { if (!(await reviewOpen())) await click("Review changes"); await s.waitUntil(async () => (await reviewOpen()) || /could not be prepared|is unavailable/.test(await s.text()), 10 * 60_000, "update review of a reopened mod or an error"); must(await reviewOpen(), "the update review of a reopened mod opens"); }, { small: true });
     for (let i = 0; i < 4 && (await title()) !== "Update and repair"; i += 1) { await click("Back"); await h.pause(1500); }
     await step("manage-remove-review", async () => {
       await click(/^Remove components/); await h.pause(2500);
