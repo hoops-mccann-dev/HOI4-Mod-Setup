@@ -1,6 +1,6 @@
 name: Deploy free assistant relay
 
-# Proof branch only: times model routes with invented mod ideas. Deploys nothing.
+# Proof branch only: reads the live relay's figures, asks no model. Deploys nothing.
 on:
   workflow_dispatch:
     inputs:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: proof-free-models
+  group: proof-free-figures
   cancel-in-progress: false
 
 jobs:
@@ -28,11 +28,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      - name: Time the routes
+      - name: Read the figures
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          node --input-type=module -e 'import { checkRoutes } from "./relay/check-routes.mjs"; const get = async (url, key) => { const r = await fetch(url, { headers: key ? { authorization: "Bearer " + key } : {} }); return { status: r.status, text: await r.text() }; }; console.log("CHECK", JSON.stringify(await checkRoutes(["openrouter:z-ai/glm-5.3:free", "openrouter:google/gemma-4-31b-it:free"], get, { key: process.env.OPENROUTER_API_KEY })));'
-          node relay/proof.mjs
+          node relay/figures.mjs
+          timeout 480 npx --yes wrangler@4.146.0 tail hoi4-mod-setup-free --format json 2> tail.err | node relay/tail.mjs || true
+          grep -iE "error|authentication|permission" tail.err | sed "s/$CLOUDFLARE_ACCOUNT_ID/ACCOUNT/g" | head -5 || true
