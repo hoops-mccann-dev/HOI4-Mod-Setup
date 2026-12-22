@@ -18,7 +18,7 @@ on:
         description: "Walk one part only (empty: both)"
         required: false
         type: choice
-        options: ["", screens, install]
+        options: ["", screens, install, node-command]
   push:
     branches:
       - "tools/screen-audit"
@@ -34,7 +34,7 @@ concurrency:
 jobs:
   windows:
     name: Screen audit (Windows, ${{ matrix.part.name }})
-    if: inputs.system != 'linux'
+    if: inputs.system != 'linux' && inputs.part != 'node-command'
     strategy:
       fail-fast: false
       matrix:
@@ -80,7 +80,7 @@ jobs:
 
   linux:
     name: Screen audit (Linux, ${{ matrix.part.name }})
-    if: inputs.system != 'windows'
+    if: inputs.system != 'windows' && inputs.part != 'node-command'
     strategy:
       fail-fast: false
       matrix:
@@ -132,3 +132,31 @@ jobs:
           path: test-results/screen-audit/shots
           if-no-files-found: warn
           retention-days: 14
+
+  # The command Setup shows when Node.js is missing, taken from the app's own source, on fresh systems without curl.
+  node-command:
+    name: Node.js command (${{ matrix.image }})
+    if: inputs.part == 'node-command'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "ubuntu:22.04", "debian:12"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: fix/1-0-1-batch-2
+      - name: Run it as a normal user
+        run: |
+          node -e 'const m=require("fs").readFileSync("src/App.tsx","utf8").match(/LINUX_NODE_COMMAND = "([^"]+)"/);if(!m)process.exit(1);require("fs").writeFileSync("command.sh",m[1]+"\n")'
+          cat command.sh
+          docker run --rm -v "$PWD/command.sh:/command.sh:ro" "${{ matrix.image }}" bash -c '
+            set -e
+            apt-get update -qq && apt-get install -y -qq sudo >/dev/null
+            useradd -m player && echo "player ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/player
+            command -v curl && echo "curl was already there" || echo "no curl, as on a fresh desktop"
+            su - player -c "bash /command.sh"
+            dpkg -S /usr/bin/node; /usr/bin/node --version
+            /usr/bin/node --version | grep -q "^v24\."'
