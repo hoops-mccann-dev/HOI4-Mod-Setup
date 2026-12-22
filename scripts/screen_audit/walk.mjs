@@ -296,8 +296,8 @@ try {
     }, { small: true });
     await step("manage-after-result-back", async () => { if (await has("button", "Back to overview")) await click("Back to overview"); else if (await has("button", "Back")) await click("Back"); await h.pause(1000); });
     if ((await title()) !== "Update and repair" && await has("button", "Manage installation")) { await click("Manage installation"); await at("Update and repair").catch(() => {}); }
-    await step("manage-remove-components", async () => { await click(/^Remove components/); await h.pause(1500); }, { small: true });
-    await step("manage-remove-components-back", async () => { await click("Back"); await h.pause(1000); });
+    await step("manage-remove-components", async () => { await click(/^Remove components/); await at("Review the removal", 5 * 60_000); }, { small: true });
+    await step("manage-remove-components-back", async () => { await click("Back"); await at("Update and repair"); });
     await step("manage-recover-when-nothing-to-recover", async () => { await click(/^Recover interrupted setup/); await h.pause(2000); });
     // Manage from Home: the way a returning user gets there.
     await home();
