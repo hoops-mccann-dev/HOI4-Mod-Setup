@@ -166,6 +166,12 @@ try {
   await phase("flow", async () => {
     await home();
     await click(/^Create new mod/);
+    await step("home-wrong-address-footer", async () => {
+      await chooseProvider("custom"); await s.fill("Model", "e2e-planner"); await s.fill("Provider address", "http://127.0.0.1:9/v1"); await h.pause(1500);
+      const foot = await s.run("return document.querySelector('.footer-bar')?.innerText ?? ''");
+      must(await buttonOff("Continue"), "Continue stays off with a wrong address");
+      must(!/Choose Continue to begin/.test(foot), `the footer does not offer a grey Continue: ${foot.replace(/\s+/g, " ")}`);
+    }, { keepScroll: true });
     await step("home-local-model-nothing-answers", async () => {
       await chooseProvider("local"); await s.fill("Model", "e2e-planner"); await s.fill("Local model address", "http://127.0.0.1:9/v1/chat/completions");
       await s.click("button", /^(Connect|Check) Local model$/); await h.pause(5000);
