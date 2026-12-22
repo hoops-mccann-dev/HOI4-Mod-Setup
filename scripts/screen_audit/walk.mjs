@@ -379,49 +379,67 @@ try {
     await step("manage-remove-components-back", async () => { await click("Back"); await at("Update and repair"); });
     await step("manage-recover-when-nothing-to-recover", async () => { await click(/^Recover interrupted setup/); await h.pause(2000); });
     // Manage from Home after a restart: the way a returning user gets there.
-    // The update needs the assistant the mod was set up with, at the same address.
+    // It starts with the free model. The mod was set up with the local one, whose server still runs at the same address.
     await relaunch("a returning user opens the app again", { samePlanner: true });
-    await step("reopened-same-assistant", connectLocal, { keepScroll: true });
     await step("manage-home-picker", async () => { await click("Manage an existing project"); await h.pause(1000); });
     await step("manage-home-scan", async () => { await s.fill("Project folder", await mods("audit_mod")); await h.pause(400); await click("Next"); await h.pause(5000); });
     await step("manage-home-findings", async () => { await click("Next"); await h.pause(3000); }, { small: true });
     await step("manage-home-overview", async () => { if (await has("button", "Repair or add workflows")) await click("Repair or add workflows"); await h.pause(2000); });
-    // The mod was opened from disk, so nothing the first visit typed is known. The update must still go through.
-    await step("reopened-update-everything", async () => { await click(/^Update everything/); await h.pause(2000); }, { small: true });
-    await step("reopened-update-first-click", async () => { await click("Review changes"); await s.waitUntil(async () => (await reviewOpen()) || await has("button", /^Run .* reanalysis$/), 3 * 60_000, "project scan or review"); });
-    if (!(await reviewOpen())) {
-      await step("reopened-update-suggestions", async () => { await click(/^Run .* reanalysis$/); await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions"); }, { small: true });
-      await step("reopened-update-confirmed", async () => { await click(/^Confirm .* suggestions$/); await h.pause(2000); }, { keepScroll: true });
-    }
-    await step("reopened-update-review", async () => { if (!(await reviewOpen())) await click("Review changes"); await s.waitUntil(async () => (await reviewOpen()) || /could not be prepared|is unavailable/.test(await s.text()), 10 * 60_000, "update review of a reopened mod or an error"); must(await reviewOpen(), "the update review of a reopened mod opens"); }, { small: true });
-    if (/^Review the update/.test(await title() ?? "")) {
-      await step("reopened-update-result", async () => {
-        await click("Apply update");
-        await s.waitUntil(async () => /complete|Updated|up to date/i.test(await title() ?? "") || /could not|failed/i.test(await title() ?? ""), 10 * 60_000, "update result");
-        await s.waitUntil(async () => !/Checking readiness|Checking…/.test(await s.text()), 5 * 60_000, "the check after the update");
-        must(/complete|Updated|up to date/i.test(await title() ?? ""), `the update ends well, not on "${await title()}"`);
-      }, { small: true });
-      if (await has("button", "Back to overview")) { await click("Back to overview"); await h.pause(1500); }
-    }
-    for (let i = 0; i < 4 && (await title()) !== "Update and repair" && await has("button", "Back"); i += 1) { await click("Back"); await h.pause(1500); }
-    // A mod set up with the free model by 1.0.0 holds the address the free assistant had then. The first round is the control.
-    const { readFile: readLock, writeFile: writeLock } = await import("node:fs/promises");
-    const lockFile = join(await mods("audit_mod"), ".hoi4-mod-setup", "install.lock.json");
-    const originalLock = await readLock(lockFile, "utf8");
-    for (const [name, address] of [["free-model-lock-of-today", "https://assistant.hoi4factory.app/v1/chat/completions"], ["free-model-lock-of-1-0-0", "https://free-assistant.example.workers.dev/v1/chat/completions"]]) {
+    const toOverview = async () => { if (await has("button", "Back to overview")) { await click("Back to overview"); await h.pause(1500); } for (let i = 0; i < 4 && (await title()) !== "Update and repair" && await has("button", "Back"); i += 1) { await click("Back"); await h.pause(1500); } };
+    const apply = async (name, button) => {
+      if (!(await has("button", button))) { await log({ id: `${name}-nothing-to-apply`, title: await title() }); return; }
       await step(name, async () => {
-        const lock = JSON.parse(originalLock);
-        const free = { provider: "free", model: "nvidia/nemotron-3.5-super-vl:free", reasoning_effort: "high", optimization_profile: "Free setup analysis" };
-        Object.assign(lock, { ai_provider: free.provider, ai_model: free.model, ai_reasoning_effort: free.reasoning_effort, ai_optimization_profile: free.optimization_profile, ai_endpoint: address });
-        Object.assign(lock.codex_analysis, free, { auth_mode: "shared_free" });
-        await writeLock(lockFile, JSON.stringify(lock, null, 2) + "\n");
-        await at("Update and repair"); await click(/^Repair installation/);
-        await s.waitUntil(async () => /^Review the repair|up to date/.test(await title() ?? "") || /unavailable|could not/.test(await s.text()), 5 * 60_000, "repair review or an error");
-        must(/^Review the repair|up to date/.test(await title() ?? ""), `Repair works with the free model at ${new URL(address).host}`);
-      });
-      await writeLock(lockFile, originalLock);
-      for (let i = 0; i < 4 && (await title()) !== "Update and repair" && await has("button", "Back"); i += 1) { await click("Back"); await h.pause(1500); }
-    }
+        await click(button);
+        await s.waitUntil(async () => /complete|Updated|up to date|could not|failed/i.test(await title() ?? ""), 10 * 60_000, "result page");
+        await s.waitUntil(async () => !/Checking readiness|Checking…/.test(await s.text()), 5 * 60_000, "the check after it");
+        must(/complete|Updated|up to date/i.test(await title() ?? ""), `it ends well, not on "${await title()}"`);
+      }, { small: true });
+    };
+    // A whole update of a mod opened from disk: the app has to ask the assistant the mod was set up with.
+    const wholeUpdate = async (name, assistant) => {
+      await step(`${name}-update-start`, async () => {
+        await at("Update and repair"); await click(/^Update everything/); await h.pause(2000); await click("Review changes");
+        await s.waitUntil(async () => (await reviewOpen()) || await has("button", /^Run .* reanalysis$/), 3 * 60_000, "project scan or review");
+        must((await reviewOpen()) || await has("button", new RegExp(`^Run ${assistant} reanalysis$`)), `the update asks ${assistant}`);
+      }, { small: true });
+      if (!(await reviewOpen())) {
+        await step(`${name}-update-suggestions`, async () => { await click(/^Run .* reanalysis$/); await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 5 * 60_000, "suggestions"); }, { small: true });
+        await step(`${name}-update-confirmed`, async () => { await click(/^Confirm .* suggestions$/); await h.pause(2000); }, { keepScroll: true });
+      }
+      await step(`${name}-update-review`, async () => { if (!(await reviewOpen())) { await click("Review changes"); await h.pause(3000); } await s.waitUntil(async () => (await reviewOpen()) || /could not be prepared|is unavailable/.test(await s.text()), 10 * 60_000, "update review or an error"); must(await reviewOpen(), "the update review opens"); }, { small: true });
+      await apply(`${name}-update-result`, "Apply update");
+      await toOverview();
+    };
+    await wholeUpdate("reopened", "Local model");
+    // A mod set up with the free model by 1.0.0 holds the address the free assistant had then. The address of today is the control.
+    const { readFile: readLock, writeFile: writeLock, readdir: listSkills, rm: removeSkill } = await import("node:fs/promises");
+    const lockFile = join(await mods("audit_mod"), ".hoi4-mod-setup", "install.lock.json");
+    const free = { provider: "free", model: "nvidia/nemotron-3.5-super-vl:free", reasoning_effort: "high", optimization_profile: "Free setup analysis" };
+    const setFreeLock = async (address) => {
+      const lock = JSON.parse(await readLock(lockFile, "utf8"));
+      await log({ id: "lock-before", provider: lock.ai_provider, endpoint: lock.ai_endpoint });
+      Object.assign(lock, { ai_provider: free.provider, ai_model: free.model, ai_reasoning_effort: free.reasoning_effort, ai_optimization_profile: free.optimization_profile, ai_endpoint: address });
+      Object.assign(lock.codex_analysis, free, { auth_mode: "shared_free" });
+      await writeLock(lockFile, JSON.stringify(lock, null, 2) + "\n");
+    };
+    const OLD = "https://free-assistant.example.workers.dev/v1/chat/completions";
+    const repairReview = async () => {
+      await at("Update and repair"); await click(/^Repair installation/);
+      await s.waitUntil(async () => /^Review the repair|up to date/.test(await title() ?? "") || /unavailable|could not/.test(await s.text()), 5 * 60_000, "repair review or an error");
+      must(/^Review the repair|up to date/.test(await title() ?? ""), "the repair review opens");
+    };
+    await step("free-of-today-repair-review", async () => { await setFreeLock("https://assistant.hoi4factory.app/v1/chat/completions"); await repairReview(); });
+    await toOverview();
+    await step("free-of-1-0-0-repair-review", async () => {
+      await setFreeLock(OLD);
+      const folder = join(await mods("audit_mod"), ".agents", "skills"); await removeSkill(join(folder, (await listSkills(folder))[0], "SKILL.md"), { force: true });
+      await repairReview();
+    });
+    await apply("free-of-1-0-0-repair-result", "Apply repair"); await toOverview();
+    await setFreeLock(OLD);
+    await wholeUpdate("free-of-1-0-0", "Free model");
+    // The removal below runs with the address of 1.0.0 too.
+    await setFreeLock(OLD);
     await step("manage-remove-review", async () => {
       await click(/^Remove components/); await h.pause(2500);
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Review|Next|Continue)/.test(x.innerText.trim()) && !x.disabled) ?? null;");

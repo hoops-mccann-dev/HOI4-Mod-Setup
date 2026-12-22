@@ -40,7 +40,7 @@ jobs:
       matrix:
         part: ${{ fromJSON(inputs.part == 'screens' && '[{"name":"screens","only":"home,providers,signin,account,settings,help,chat,import,errors"}]' || inputs.part == 'install' && '[{"name":"install","only":"flow,manage"}]' || '[{"name":"screens","only":"home,providers,signin,account,settings,help,chat,import,errors"},{"name":"install","only":"flow,manage"}]') }}
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,7 +86,7 @@ jobs:
       matrix:
         part: ${{ fromJSON(inputs.part == 'screens' && '[{"name":"screens","only":"home,providers,signin,account,settings,help,chat,import,errors"}]' || inputs.part == 'install' && '[{"name":"install","only":"flow,manage"}]' || '[{"name":"screens","only":"home,providers,signin,account,settings,help,chat,import,errors"},{"name":"install","only":"flow,manage"}]') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
