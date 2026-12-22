@@ -450,6 +450,23 @@ try {
       const colour = await s.run("const b = document.querySelector('.footer-bar .button.primary.danger'); if (!b) return 'no red button'; const was = b.disabled; b.style.transition = 'none'; b.disabled = true; const c = getComputedStyle(b).backgroundImage + ' ' + getComputedStyle(b).backgroundColor; b.disabled = was; return c;");
       await log({ id: "disabled-red-button", colour }); must(colour === "no red button" || /^none/.test(colour), `a disabled red button is grey, not ${colour}`);
     }, { keepScroll: true });
+    // After an update Setup asks about files it wrote itself. The removal must still end well when each one is kept.
+    if ((await title()) === "Resolve file conflicts") {
+      await step("manage-remove-conflicts-answered", async () => {
+        const asked = [];
+        for (let i = 0; i < 20; i += 1) {
+          const name = await s.run("return (document.body.innerText.match(/Choose what to do with (\\S+)\\. /) || [])[1] ?? null;");
+          const keep = await s.run("return [...document.querySelectorAll('main button, main label, main [role=radio]')].find((x) => /^Keep current/.test(x.innerText.trim())) ?? null;");
+          const next = await s.run("return [...document.querySelectorAll('.footer-bar .button.primary')].find((x) => !x.disabled) ?? null;");
+          if (next || !keep) break;
+          asked.push(name); await s.run("arguments[0].click();", keep); await h.pause(2500);
+        }
+        await log({ id: "removal-asked-about", asked });
+        const next = await s.run("return [...document.querySelectorAll('.footer-bar .button.primary')].find((x) => !x.disabled) ?? null;");
+        must(next, "every question can be answered"); await s.run("arguments[0].click();", next);
+        await s.waitUntil(async () => /^Review the removal|removed/i.test(await title() ?? ""), 5 * 60_000, "removal review after the answers");
+      }, { small: true });
+    }
     await step("manage-remove-result", async () => {
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^Remove/.test(x.innerText.trim()) && !x.disabled) ?? null;");
       if (b) await s.run("arguments[0].click();", b);
