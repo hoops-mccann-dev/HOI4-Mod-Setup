@@ -329,6 +329,8 @@ try {
       });
       await step("manage-update-confirmed", async () => {
         await click(/^Update everything/); await h.pause(1500);
+        // A look at Repair voids the older suggestions, so the update may start with a new scan.
+        if (await has("button", "Scan the project")) { await click("Scan the project"); await s.waitUntil(() => has("button", /^Run .* reanalysis$/), 3 * 60_000, "new scan"); }
         if (await has("button", /^Run .* reanalysis$/)) { await click(/^Run .* reanalysis$/); }
         await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions");
         await click(/^Confirm .* suggestions$/); await h.pause(2000);
