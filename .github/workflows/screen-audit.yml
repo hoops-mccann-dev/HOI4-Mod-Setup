@@ -28,7 +28,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: screen-audit-${{ github.ref }}
+  group: screen-audit-${{ github.ref }}-${{ inputs.system }}-${{ inputs.part }}
   cancel-in-progress: true
 
 jobs:
