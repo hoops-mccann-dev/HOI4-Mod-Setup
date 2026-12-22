@@ -31,7 +31,9 @@ async function step(name, actions, opts = {}) {
     return st;
   } catch (error) {
     console.log(`FAIL ${id}: ${error.message.slice(0, 300)}`);
-    await log({ id, ok: false, error: error.message.slice(0, 1000) });
+    let alerts = []; try { alerts = (await h.state(s)).alerts.filter(Boolean); } catch { /* the app is gone */ }
+    if (alerts.length) console.log(`  the page says: ${alerts.join(" | ").replace(/\s+/g, " ").slice(0, 500)}`);
+    await log({ id, ok: false, error: error.message.slice(0, 1000), alerts });
     failed.push(id);
     try { await h.shot(s, `${id}-FAILED`); } catch { /* ignore */ }
     return null;
@@ -50,12 +52,14 @@ async function closeOverlay() {
   const button = await s.run("const scopes = [...document.querySelectorAll('[role=dialog], dialog[open], [aria-modal=true], .account-area, .cx-panel')].filter((el) => el.getClientRects().length); for (const scope of scopes) { const b = [...scope.querySelectorAll('button')].find((x) => /^(Close|Cancel|Done|Close chat)$/i.test((x.getAttribute('aria-label') || x.innerText).trim())); if (b) return b; } return null;");
   if (button) { await s.nativeClick(button); await h.pause(500); } else await escape();
 }
-async function relaunch(reason) {
+async function relaunch(reason, { samePlanner = false } = {}) {
   await log({ event: "relaunch", reason: String(reason).slice(0, 300) });
   console.log(`relaunching the app: ${String(reason).slice(0, 120)}`);
   try { if (WINDOWS) await app.close(); else await s.close(); } catch { /* already gone */ }
-  await app.planner?.close().catch(() => {});
+  const planner = app.planner;
+  if (!samePlanner) await planner?.close().catch(() => {});
   app = WINDOWS ? await win.launchApp("walk", { fresh: false }) : await h.launchApp("walk", { fresh: false });
+  if (samePlanner) { await app.planner?.close().catch(() => {}); app.planner = planner; }
   s = app.s;
 }
 async function alive() { try { await s.heading(); } catch (error) { await relaunch(`session lost: ${error.message}`); } }
@@ -340,7 +344,7 @@ try {
     // Repair and Change parts read the project again. Suggestions from before that must not be offered and then refused.
     await step("manage-update-review-after-repair-detour", () => reviewOrError("the update review opens after a look at Repair and Change parts"), { small: true });
     if (!(await reviewOpen()) && await has("button", "Run again")) {
-      await step("manage-update-run-again", async () => { await click("Run again"); await h.pause(2000); await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions"); await click(/^Confirm .* suggestions$/); await h.pause(2000); }, { keepScroll: true });
+      await step("manage-update-run-again", async () => { await click("Run again"); await h.pause(2000); await s.waitUntil(async () => !/Review in progress/.test(await s.text()) && await has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions"); await click(/^Confirm .* suggestions$/); await h.pause(2000); }, { keepScroll: true });
       await step("manage-update-review", () => reviewOrError("the update review opens after Run again"), { small: true });
     }
     await step("manage-update-review-back", async () => { if (/^Review the update/.test(await title() ?? "")) { await click("Back"); await at(/^(Update your setup|Update and repair)$/); } });
@@ -374,7 +378,9 @@ try {
     await step("manage-remove-components-back", async () => { await click("Back"); await at("Update and repair"); });
     await step("manage-recover-when-nothing-to-recover", async () => { await click(/^Recover interrupted setup/); await h.pause(2000); });
     // Manage from Home after a restart: the way a returning user gets there.
-    await relaunch("a returning user opens the app again");
+    // The update needs the assistant the mod was set up with, at the same address.
+    await relaunch("a returning user opens the app again", { samePlanner: true });
+    await step("reopened-same-assistant", connectLocal, { keepScroll: true });
     await step("manage-home-picker", async () => { await click("Manage an existing project"); await h.pause(1000); });
     await step("manage-home-scan", async () => { await s.fill("Project folder", await mods("audit_mod")); await h.pause(400); await click("Next"); await h.pause(5000); });
     await step("manage-home-findings", async () => { await click("Next"); await h.pause(3000); }, { small: true });
