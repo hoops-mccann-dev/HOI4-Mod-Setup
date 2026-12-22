@@ -136,7 +136,7 @@ try {
     }, { keepScroll: true });
     await step("provider-custom-unreachable-error", async () => {
       await chooseProvider("custom"); await s.fill("Model", "fake-model");
-      await s.fill("Provider address", "http://127.0.0.1:9/v1");
+      await s.fill("Provider address", "https://127.0.0.1:9/v1");
       const key = await s.run("return document.querySelector('input[type=password]');");
       if (key) await s.run("window.__e2e.setValue(arguments[0], 'not-a-real-key-000');", key);
       await s.click("button", /^Connect Other provider$/); await h.pause(5000);
