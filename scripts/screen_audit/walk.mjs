@@ -155,8 +155,8 @@ try {
     await step("signin-codex-click-sign-in", async () => { await chooseProvider("codex"); await click("Sign in with ChatGPT"); await h.pause(6000); await screenShot("signin-codex"); await log({ id: "opened-after-codex", opened: await opened() }); }, { keepScroll: true });
     await step("signin-codex-device-code", async () => { if (await has("button", "Use device code")) await click("Use device code"); await h.pause(5000); }, { keepScroll: true });
     await step("signin-claude-account-install-hint", async () => { await chooseProvider("claude_account"); }, { keepScroll: true });
-    await step("signin-gemini-click-sign-in", async () => { await chooseProvider("gemini_account"); await click("Sign in to Gemini"); await h.pause(20000); await screenShot("signin-gemini"); await log({ id: "opened-after-gemini", opened: await opened() }); }, { keepScroll: true });
-    await step("signin-grok-click-sign-in", async () => { await chooseProvider("grok_account"); await click("Sign in to Grok"); await h.pause(15000); await screenShot("signin-grok"); await log({ id: "opened-after-grok", opened: await opened() }); }, { keepScroll: true });
+    await step("signin-gemini-click-sign-in", async () => { await chooseProvider("gemini_account"); await click("Sign in with Google"); await h.pause(20000); await screenShot("signin-gemini"); await log({ id: "opened-after-gemini", opened: await opened() }); }, { keepScroll: true });
+    await step("signin-grok-click-sign-in", async () => { await chooseProvider("grok_account"); await click("Sign in with xAI"); await h.pause(15000); await screenShot("signin-grok"); await log({ id: "opened-after-grok", opened: await opened() }); }, { keepScroll: true });
     await step("signin-openrouter-click-sign-in", async () => { await chooseProvider("openrouter"); await click("Sign in with OpenRouter"); await h.pause(4000); await screenShot("signin-openrouter"); await log({ id: "opened-after-openrouter", opened: await opened() }); }, { keepScroll: true });
     await log({ id: "opened-after-signin", opened: await opened() });
     await closeOverlay().catch(() => {});
@@ -207,6 +207,12 @@ try {
       }
     });
     await step("clients", async () => { await click("Next"); await at("Coding clients"); await h.pause(1500); }, { small: true });
+    await step("clients-full-list", async () => {
+      const names = await s.run("return [...document.querySelectorAll('.content-scroll input[type=checkbox]')].map((x) => (x.closest('label') ?? x.parentElement).innerText.trim().split('\\n')[0])");
+      await log({ id: "clients-first-shown", names });
+      must(names.some((n) => /^Claude Code/.test(n)) && names.some((n) => /^Codex/.test(n)), "Claude Code and Codex are on the first list");
+      if (await has("button", /^Show \d+ more clients?$/)) { await click(/^Show \d+ more clients?$/); await h.pause(700); } else await log({ id: "clients-no-more-button" });
+    }, { small: true });
     await step("clients-codex-ticked-use-anyway-prompt", async () => {
       const box = await s.element("checkbox", /^Codex\b/); await s.run("arguments[0].click();", box); await h.pause(800);
     }, { keepScroll: true });
@@ -274,7 +280,7 @@ try {
       const key = `${t}|${progress.slice(0, 60)}`;
       if (key !== lastKey && shots < 6 && /Install/.test(t ?? "")) { await step(`install-progress-${++shots}`, null, { keepScroll: true, small: shots === 1 }); lastKey = key; }
       if (await s.run("return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Continue' && !b.disabled);")) { await step("install-finished-needs-a-click", async () => must(false, "the install goes on to Ready without a click"), { small: true }); await click("Continue"); }
-      if (/Setup complete|Checking your setup|Project ready/.test(t ?? "")) break;
+      if (/Setup complete|Setup finished|Checking your setup|Project ready/.test(t ?? "")) break;
       await h.pause(2500);
     }
     await step("ready-checking", null, { keepScroll: true });
@@ -357,12 +363,21 @@ try {
     await step("manage-remove-components", async () => { await click(/^Remove components/); await at("Review the removal", 5 * 60_000); }, { small: true });
     await step("manage-remove-components-back", async () => { await click("Back"); await at("Update and repair"); });
     await step("manage-recover-when-nothing-to-recover", async () => { await click(/^Recover interrupted setup/); await h.pause(2000); });
-    // Manage from Home: the way a returning user gets there.
-    await home();
+    // Manage from Home after a restart: the way a returning user gets there.
+    await relaunch("a returning user opens the app again");
     await step("manage-home-picker", async () => { await click("Manage an existing project"); await h.pause(1000); });
     await step("manage-home-scan", async () => { await s.fill("Project folder", await mods("audit_mod")); await h.pause(400); await click("Next"); await h.pause(5000); });
     await step("manage-home-findings", async () => { await click("Next"); await h.pause(3000); }, { small: true });
     await step("manage-home-overview", async () => { if (await has("button", "Repair or add workflows")) await click("Repair or add workflows"); await h.pause(2000); });
+    // The mod was opened from disk, so nothing the first visit typed is known. The update must still go through.
+    await step("reopened-update-everything", async () => { await click(/^Update everything/); await h.pause(2000); }, { small: true });
+    await step("reopened-update-first-click", async () => { await click("Review changes"); await s.waitUntil(async () => (await reviewOpen()) || await has("button", /^Run .* reanalysis$/), 3 * 60_000, "project scan or review"); });
+    if (!(await reviewOpen())) {
+      await step("reopened-update-suggestions", async () => { await click(/^Run .* reanalysis$/); await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions"); }, { small: true });
+      await step("reopened-update-confirmed", async () => { await click(/^Confirm .* suggestions$/); await h.pause(2000); }, { keepScroll: true });
+    }
+    await step("reopened-update-review", async () => { if (!(await reviewOpen())) await click("Review changes"); await s.waitUntil(reviewOpen, 10 * 60_000, "update review of a reopened mod"); }, { small: true });
+    for (let i = 0; i < 4 && (await title()) !== "Update and repair"; i += 1) { await click("Back"); await h.pause(1500); }
     await step("manage-remove-review", async () => {
       await click(/^Remove components/); await h.pause(2500);
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Review|Next|Continue)/.test(x.innerText.trim()) && !x.disabled) ?? null;");
