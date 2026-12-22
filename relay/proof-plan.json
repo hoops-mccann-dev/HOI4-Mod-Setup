@@ -2,43 +2,10 @@
  "rounds": 1,
  "ideas": [
   3,
+  4,
   5
  ],
  "variants": [
-  {
-   "name": "intellect-4",
-   "on": "or",
-   "model": "prime-intellect/intellect-4:free",
-   "extra": {
-    "reasoning": {
-     "enabled": false
-    },
-    "provider": {
-     "require_parameters": true,
-     "max_price": {
-      "prompt": 0,
-      "completion": 0
-     }
-    }
-   }
-  },
-  {
-   "name": "particle-1",
-   "on": "or",
-   "model": "particle-ai/particle-1:free",
-   "extra": {
-    "reasoning": {
-     "enabled": false
-    },
-    "provider": {
-     "require_parameters": true,
-     "max_price": {
-      "prompt": 0,
-      "completion": 0
-     }
-    }
-   }
-  },
   {
    "name": "glm-5.3 low",
    "on": "or",
@@ -48,54 +15,22 @@
      "effort": "low"
     },
     "provider": {
-     "require_parameters": true,
      "max_price": {
       "prompt": 0,
       "completion": 0
-     }
-    }
-   }
-  },
-  {
-   "name": "nemotron-3-ultra",
-   "on": "or",
-   "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
-   "extra": {
-    "reasoning": {
-     "enabled": false
-    },
-    "provider": {
-     "max_price": {
-      "prompt": 0,
-      "completion": 0
-     }
+     },
+     "data_collection": "deny",
+     "require_parameters": true
     }
    },
-   "noformat": true,
-   "schemaInPrompt": true
+   "max": 6144
   },
   {
    "name": "gemma-4-31b",
    "on": "or",
    "model": "google/gemma-4-31b-it:free",
-   "extra": {
-    "reasoning": {
-     "enabled": false
-    },
-    "provider": {
-     "max_price": {
-      "prompt": 0,
-      "completion": 0
-     }
-    }
-   },
    "object": true,
-   "schemaInPrompt": true
-  },
-  {
-   "name": "flint-1.1",
-   "on": "or",
-   "model": "recursive/flint-v1.1:free",
+   "schemaInPrompt": true,
    "extra": {
     "reasoning": {
      "enabled": false
@@ -104,57 +39,40 @@
      "max_price": {
       "prompt": 0,
       "completion": 0
-     }
-    }
-   },
-   "object": true,
-   "schemaInPrompt": true
-  },
-  {
-   "name": "nemotron-3.5-super",
-   "on": "or",
-   "model": "nvidia/nemotron-3.5-super-vl:free",
-   "extra": {
-    "reasoning": {
-     "enabled": false
-    },
-    "provider": {
-     "require_parameters": true,
-     "max_price": {
-      "prompt": 0,
-      "completion": 0
-     }
+     },
+     "data_collection": "deny"
     }
    }
   },
   {
-   "name": "cf gpt-oss-120b low",
-   "on": "cf",
-   "model": "@cf/openai/gpt-oss-120b",
+   "name": "gemma-4-26b or",
+   "on": "or",
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "object": true,
+   "schemaInPrompt": true,
    "extra": {
-    "reasoning_effort": "low"
-   },
-   "ideas": [
-    3
-   ]
+    "reasoning": {
+     "enabled": false
+    },
+    "provider": {
+     "max_price": {
+      "prompt": 0,
+      "completion": 0
+     },
+     "data_collection": "deny"
+    }
+   }
   },
   {
-   "name": "cf qwen3.8-27b",
-   "on": "cf",
-   "model": "@cf/qwen/qwen3.8-27b",
+   "name": "glm-5.3 low, training allowed",
+   "on": "or",
+   "model": "z-ai/glm-5.3:free",
    "extra": {
-    "chat_template_kwargs": {
-     "enable_thinking": false
+    "reasoning": {
+     "effort": "low"
     }
    },
-   "ideas": [
-    3
-   ]
-  },
-  {
-   "name": "cf llama-3.3-70b",
-   "on": "cf",
-   "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+   "max": 6144,
    "ideas": [
     3
    ]
