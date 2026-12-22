@@ -70,7 +70,7 @@ export function compactMessages(request) {
     "project_id, script_prefix and primary_namespace use only lowercase ASCII letters, digits and underscores and start with a letter. project_id has 2 to 64 characters. script_prefix is short, 2 to 6 characters.",
     "summary: two sentences on what the mod is. project_description: one paragraph of 50 to 90 words that keeps every idea, name, country, date and limit of the author and invents no features, dates or historical facts.",
     `descriptor_tags: one to five that fit, from: ${OFFICIAL_TAGS.join(", ")}.`,
-    "folder_profile: the mod folders this mod needs, as relative paths, such as common/national_focus, common/decisions, common/ideas, common/characters, common/units, common/technologies, events, history/countries, interface, gfx, localisation/english. List only folders for features the author names or clearly needs.",
+    "folder_profile: only the mod folders for what the author names or clearly needs, as relative paths: focus trees common/national_focus, decisions common/decisions, national spirits and advisors common/ideas, generals and leaders common/characters, technologies common/technologies, units common/units, ideologies common/ideologies, events events, a new country common/countries, common/country_tags and history/countries, a new map map and history/states, windows interface, pictures gfx, texts one folder for each language such as localisation/english. Nothing for what the author excludes.",
     "agents_profile: one sentence that tells a coding agent what matters most in this mod. localisation_convention: one sentence on languages and key names. documentation_convention: one sentence on what to document. Each at most 200 characters on one line.",
     "components: only optional parts the description clearly calls for, by exact id from the list. Usually none or a few.",
     "warnings: only a decision the author must take or a contradiction they must fix. Usually empty.",
@@ -169,7 +169,9 @@ export function expandAnswer(short, request) {
     proposals.push({ key, value, confidence: item.confidence, reason, evidence_refs: refs });
   }
   const summary = cut(oneLine(short.summary), 1200);
-  if (!summary) return { problem: "summary is empty" };
+  // A model sometimes returns a placeholder such as "value".
+  if (summary.length < 20) return { problem: "summary says nothing" };
+  if (proposals.find((proposal) => proposal.key === "project_description").value.length < 20) return { problem: "project_description says nothing" };
   const allowed = new Set(componentIds(input));
   const seen = new Set();
   const components = [];
