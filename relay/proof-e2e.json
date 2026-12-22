@@ -1,1 +1,1 @@
-[{"set":"1 whole relay","port":8791,"cases":[0,1,2],"rounds":5},{"set":"1 whole relay","port":8791,"cases":[3,4],"rounds":3},{"set":"2 intellect-4 alone","port":8792,"cases":[0,2],"rounds":2},{"set":"3 gpt-oss-20b alone","port":8793,"cases":[0,1,2],"rounds":2}]
+[{"set":"1 whole relay","port":8791,"cases":[0,1,2],"rounds":3},{"set":"1 whole relay","port":8791,"cases":[3,4],"rounds":2},{"set":"1 whole relay","port":8791,"cases":[5],"rounds":1},{"set":"2 Workers AI used up","port":8792,"cases":[0,1,2,3,4],"rounds":1}]

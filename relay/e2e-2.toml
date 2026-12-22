@@ -4,8 +4,14 @@ compatibility_date = "2026-10-01"
 workers_dev = false
 [vars]
 MODEL = "nvidia/nemotron-3.5-super-vl:free"
-ROUTES = "openrouter:prime-intellect/intellect-4:free|60"
+ROUTES = "openrouter:nvidia/nemotron-3.5-super-vl:free"
 ALLOWED_ORIGINS = ""
 [ai]
 binding = "AI"
 remote = true
+[[durable_objects.bindings]]
+name = "METER"
+class_name = "Meter"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Meter"]

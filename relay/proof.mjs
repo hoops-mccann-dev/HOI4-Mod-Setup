@@ -12,9 +12,13 @@ const get = async (url, key) => { const r = await fetch(url, { headers: { author
   for (const path of ["/subscriptions", "/workers/account-settings", "/ai/models/search?per_page=1"]) { const [c, b] = await get(cf + path, T); console.log("CLOUDFLARE", path, c, b.replace(/\s+/g, " ").slice(0, 400)); }
 }
 let neurons = 0;
+let turnAt = 0;
+const turn = async () => { const now = Date.now(); turnAt = Math.max(now, turnAt + 3300); await new Promise((r) => setTimeout(r, turnAt - now)); };
 async function run(v, i, round) {
+  if (v.on === "or") await turn();
   const body = bodies[i], request = readAnalysisRequest(body);
   const messages = v.full ? body.messages : compactMessages(request);
+  if (v.schemaInPrompt) messages[0].content += "\nThe JSON object matches this schema: " + JSON.stringify(compactSchema(request));
   const format = v.full ? body.response_format : { type: "json_schema", json_schema: { name: "mod_setup", strict: true, schema: compactSchema(request) } };
   const send = { model: v.model, messages, max_tokens: v.max ?? 4096, ...(v.noformat ? {} : { response_format: v.object ? { type: "json_object" } : format }), ...v.extra };
   const url = v.on === "cf" ? "http://127.0.0.1:8787/" : "https://openrouter.ai/api/v1/chat/completions";

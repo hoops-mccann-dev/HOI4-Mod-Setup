@@ -1,101 +1,29 @@
 {
- "rounds": 5,
+ "rounds": 1,
  "ideas": [
-  0,
-  1,
-  2
+  3,
+  5
  ],
  "variants": [
   {
-   "name": "A cf gemma short, no thinking",
-   "on": "cf",
-   "model": "@cf/google/gemma-4-26b-a4b-it",
-   "extra": {
-    "chat_template_kwargs": {
-     "enable_thinking": false
-    }
-   }
-  },
-  {
-   "name": "B cf glm-4.7-flash short, no thinking",
-   "on": "cf",
-   "model": "@cf/zai-org/glm-4.7-flash",
-   "extra": {
-    "chat_template_kwargs": {
-     "enable_thinking": false
-    }
-   }
-  },
-  {
-   "name": "C cf gpt-oss-20b short, low thinking",
-   "on": "cf",
-   "model": "@cf/openai/gpt-oss-20b",
-   "extra": {
-    "reasoning_effort": "low"
-   }
-  },
-  {
-   "name": "D cf glm app request, no thinking",
-   "on": "cf",
-   "model": "@cf/zai-org/glm-4.7-flash",
-   "extra": {
-    "chat_template_kwargs": {
-     "enable_thinking": false
-    }
-   },
-   "full": true,
-   "rounds": 2,
-   "max": 8192
-  },
-  {
-   "name": "E cf glm app request, thinking",
-   "on": "cf",
-   "model": "@cf/zai-org/glm-4.7-flash",
-   "full": true,
-   "rounds": 1,
-   "max": 8192
-  },
-  {
-   "name": "F cf glm short, thinking",
-   "on": "cf",
-   "model": "@cf/zai-org/glm-4.7-flash",
-   "rounds": 1,
-   "max": 8192
-  },
-  {
-   "name": "G or nemotron short, no thinking",
+   "name": "intellect-4",
    "on": "or",
-   "model": "nvidia/nemotron-3.5-super-vl:free",
+   "model": "prime-intellect/intellect-4:free",
    "extra": {
     "reasoning": {
      "enabled": false
     },
     "provider": {
-     "require_parameters": true
+     "require_parameters": true,
+     "max_price": {
+      "prompt": 0,
+      "completion": 0
+     }
     }
-   },
-   "rounds": 1
+   }
   },
   {
-   "name": "H or glm-5.3 short, no thinking",
-   "on": "or",
-   "model": "z-ai/glm-5.3:free",
-   "extra": {
-    "reasoning": {
-     "enabled": false
-    },
-    "provider": {
-     "require_parameters": true
-    }
-   },
-   "rounds": 1,
-   "ideas": [
-    0,
-    1
-   ]
-  },
-  {
-   "name": "I or particle-1 short, no thinking",
+   "name": "particle-1",
    "on": "or",
    "model": "particle-ai/particle-1:free",
    "extra": {
@@ -103,13 +31,132 @@
      "enabled": false
     },
     "provider": {
-     "require_parameters": true
+     "require_parameters": true,
+     "max_price": {
+      "prompt": 0,
+      "completion": 0
+     }
+    }
+   }
+  },
+  {
+   "name": "glm-5.3 low",
+   "on": "or",
+   "model": "z-ai/glm-5.3:free",
+   "extra": {
+    "reasoning": {
+     "effort": "low"
+    },
+    "provider": {
+     "require_parameters": true,
+     "max_price": {
+      "prompt": 0,
+      "completion": 0
+     }
+    }
+   }
+  },
+  {
+   "name": "nemotron-3-ultra",
+   "on": "or",
+   "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+   "extra": {
+    "reasoning": {
+     "enabled": false
+    },
+    "provider": {
+     "max_price": {
+      "prompt": 0,
+      "completion": 0
+     }
     }
    },
-   "rounds": 1,
+   "noformat": true,
+   "schemaInPrompt": true
+  },
+  {
+   "name": "gemma-4-31b",
+   "on": "or",
+   "model": "google/gemma-4-31b-it:free",
+   "extra": {
+    "reasoning": {
+     "enabled": false
+    },
+    "provider": {
+     "max_price": {
+      "prompt": 0,
+      "completion": 0
+     }
+    }
+   },
+   "object": true,
+   "schemaInPrompt": true
+  },
+  {
+   "name": "flint-1.1",
+   "on": "or",
+   "model": "recursive/flint-v1.1:free",
+   "extra": {
+    "reasoning": {
+     "enabled": false
+    },
+    "provider": {
+     "max_price": {
+      "prompt": 0,
+      "completion": 0
+     }
+    }
+   },
+   "object": true,
+   "schemaInPrompt": true
+  },
+  {
+   "name": "nemotron-3.5-super",
+   "on": "or",
+   "model": "nvidia/nemotron-3.5-super-vl:free",
+   "extra": {
+    "reasoning": {
+     "enabled": false
+    },
+    "provider": {
+     "require_parameters": true,
+     "max_price": {
+      "prompt": 0,
+      "completion": 0
+     }
+    }
+   }
+  },
+  {
+   "name": "cf gpt-oss-120b low",
+   "on": "cf",
+   "model": "@cf/openai/gpt-oss-120b",
+   "extra": {
+    "reasoning_effort": "low"
+   },
    "ideas": [
-    0,
-    1
+    3
+   ]
+  },
+  {
+   "name": "cf qwen3.8-27b",
+   "on": "cf",
+   "model": "@cf/qwen/qwen3.8-27b",
+   "extra": {
+    "chat_template_kwargs": {
+     "enable_thinking": false
+    }
+   },
+   "ideas": [
+    3
+   ]
+  },
+  {
+   "name": "cf llama-3.3-70b",
+   "on": "cf",
+   "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+   "ideas": [
+    3
    ]
   }
  ]

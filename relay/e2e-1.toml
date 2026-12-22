@@ -9,3 +9,9 @@ ALLOWED_ORIGINS = ""
 [ai]
 binding = "AI"
 remote = true
+[[durable_objects.bindings]]
+name = "METER"
+class_name = "Meter"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Meter"]
