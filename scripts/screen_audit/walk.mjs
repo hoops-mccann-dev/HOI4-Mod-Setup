@@ -268,11 +268,11 @@ try {
       const key = `${t}|${progress.slice(0, 60)}`;
       if (key !== lastKey && shots < 6 && /Install/.test(t ?? "")) { await step(`install-progress-${++shots}`, null, { keepScroll: true, small: shots === 1 }); lastKey = key; }
       if (await s.run("return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Continue' && !b.disabled);")) { await step("install-finished-needs-a-click", async () => must(false, "the install goes on to Ready without a click"), { small: true }); await click("Continue"); }
-      if (/Setup complete|Project ready/.test(t ?? "")) break;
+      if (/Setup complete|Checking your setup|Project ready/.test(t ?? "")) break;
       await h.pause(2500);
     }
     await step("ready-checking", null, { keepScroll: true });
-    await step("ready", async () => { await s.waitUntil(async () => !/Checking readiness/.test(await s.text()), 5 * 60_000, "readiness"); await h.pause(1000); }, { small: true });
+    await step("ready", async () => { await s.waitUntil(async () => !/Checking readiness|Checking your setup/.test(await s.text()), 5 * 60_000, "readiness"); await h.pause(1000); }, { small: true });
     await step("ready-client-button", async () => {
       const labels = await s.run("return [...document.querySelectorAll('.content-scroll button.primary, .content-scroll a.primary')].map((b) => b.innerText.trim())");
       if (/was not found on this computer/.test(await s.text())) must(!labels.some((l) => /^Open in/.test(l)), "Open in is not the main button when the client is missing");
@@ -294,10 +294,25 @@ try {
     await step("manage-add-remove-picture-service-open", async () => { await h.openDetails(s, "Use another picture service"); });
     await click("Back"); await at("Update and repair");
     await step("manage-update-everything", async () => { await click(/^Update everything/); await h.pause(3000); }, { small: true });
-    await step("manage-update-review", async () => { await click("Review changes"); await h.pause(6000);
-      // The first click may only scan the project; the assistant then reviews it before the real review opens.
-      if (await has("button", /^Run .* reanalysis$/)) { await h.shot(s, `${String(counter).padStart(2, "0")}-manage-update-needs-scan${suffix}`); await click(/^Run .* reanalysis$/); await s.waitUntil(() => has("button", "Run again"), 120_000, "project review"); await click("Review changes"); }
-      await s.waitUntil(async () => /^Review the update|up to date/.test(await title() ?? ""), 10 * 60_000, "update review"); }, { small: true });
+    const reviewOpen = async () => /^Review the update|up to date/.test(await title() ?? "");
+    await step("manage-update-first-click", async () => { await click("Review changes"); await s.waitUntil(async () => (await reviewOpen()) || await has("button", /^Run .* reanalysis$/), 3 * 60_000, "project scan or review"); });
+    if (!(await reviewOpen())) {
+      await step("manage-update-suggestions", async () => { await click(/^Run .* reanalysis$/); await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions"); }, { small: true });
+      // A review nobody confirmed must not break Repair.
+      await step("manage-repair-after-unconfirmed-update", async () => {
+        await click("Back"); await at("Update and repair"); await click(/^Repair installation/);
+        await s.waitUntil(async () => /^Review the repair/.test(await title() ?? "") || /could not be prepared|unavailable/.test(await s.text()), 5 * 60_000, "repair review or an error");
+        must(/^Review the repair/.test(await title() ?? ""), "Repair opens its review after an unconfirmed update review");
+      });
+      if (/^Review the repair/.test(await title() ?? "")) { await click("Back"); await at("Update and repair").catch(() => {}); }
+      await step("manage-update-confirmed", async () => {
+        await click(/^Update everything/); await h.pause(1500);
+        if (await has("button", /^Run .* reanalysis$/)) { await click(/^Run .* reanalysis$/); }
+        await s.waitUntil(() => has("button", /^Confirm .* suggestions$/), 3 * 60_000, "suggestions");
+        await click(/^Confirm .* suggestions$/); await h.pause(2000);
+      }, { keepScroll: true });
+    }
+    await step("manage-update-review", async () => { if (!(await reviewOpen())) await click("Review changes"); await s.waitUntil(reviewOpen, 10 * 60_000, "update review"); }, { small: true });
     await step("manage-update-review-back", async () => { if (/^Review the update/.test(await title() ?? "")) { await click("Back"); await at(/^(Update your setup|Update and repair)$/); } });
     await step("manage-update-back", async () => { if ((await title()) !== "Update and repair") await click("Back"); await h.pause(1500); });
     if ((await title()) !== "Update and repair") await at("Update and repair", 30_000).catch(() => {});
@@ -319,7 +334,7 @@ try {
     await step("manage-repair-result", async () => {
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Repair|Start|Apply|Install|Update)/.test(x.innerText.trim()) && !x.disabled) ?? null;");
       if (b) await s.run("arguments[0].click();", b);
-      await s.waitUntil(async () => /complete|Updated/i.test(await title() ?? ""), 10 * 60_000, "repair result");
+      await s.waitUntil(async () => /complete|Updated|up to date/i.test(await title() ?? ""), 10 * 60_000, "repair result");
     }, { small: true });
     await step("manage-after-result-back", async () => { if (await has("button", "Back to overview")) await click("Back to overview"); else if (await has("button", "Back")) await click("Back"); await h.pause(1000); });
     if ((await title()) !== "Update and repair" && await has("button", "Manage installation")) { await click("Manage installation"); await at("Update and repair").catch(() => {}); }
