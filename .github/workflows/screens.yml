@@ -5,33 +5,28 @@ on:
 permissions:
   contents: read
 jobs:
-  live:
-    name: Live Tools on Windows (${{ matrix.where }})
+  help:
+    name: Live Tools by hand on Windows
     runs-on: windows-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        where: [normal, as-the-test]
     steps:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.13"
       - shell: bash
-        env:
-          WHERE: ${{ matrix.where }}
         run: |
-          curl -fsSL -o boot.py https://raw.githubusercontent.com/hoops-mccann-dev/Agentic-HOI4-Modding/7277a2f4/.tools/mcp/bootstrap_hoi4_live_tools.py
-          if [ "$WHERE" = as-the-test ]; then
-            P="$(cygpath -w "$RUNNER_TEMP")\\hoi4-mod-setup-installer-e2e-AbCdEf\\profile"
-            mkdir -p "$(cygpath -u "$P")/data" "$(cygpath -u "$P")/home" "$(cygpath -u "$P")/config"
-            export LOCALAPPDATA="$P\\data" APPDATA="$P\\config" USERPROFILE="$P\\home" HOME="$P\\home"
-          fi
-          echo "RESULT folder $LOCALAPPDATA"
+          curl -fsSL -o t.zip https://github.com/hoops-mccann-dev/HOI4-Live-Tools/releases/download/v1.5.0/hoi4-live-tools-1.5.0.zip
+          python -m zipfile -e t.zip x; cd x/hoi4-live-tools-1.5.0
           set +e
-          python -I boot.py --quiet --register none > out.txt 2>&1; echo "RESULT exit $?"
-          sed 's/^/SAID /' out.txt | tail -60
-          L="$(cygpath -u "$LOCALAPPDATA")/hoi4-live-tools"; ls "$L" "$L/app" 2>&1 | sed 's/^/HAS /' | head -50
-          echo "LAUNCHER"; sed 's/^/CMD /' "$L/app/hoi4-live-tools.cmd"
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}' > in.json
-          MSYS_NO_PATHCONV=1 timeout 60 cmd.exe /d /s /c "\"$LOCALAPPDATA\\hoi4-live-tools\\app\\hoi4-live-tools.cmd\"" < in.json > start.txt 2>&1; echo "RESULT start $?"; head -c 1500 start.txt
+          python install.py > ../../out.txt 2>&1; echo "RESULT exit $?"; cd ../..; sed 's/^/SAID /' out.txt | tail -30
+          L="$LOCALAPPDATA\\hoi4-live-tools\\app\\hoi4-live-tools.cmd"; ls -l "$(cygpath -u "$L")" | sed 's/^/HAS /'
+          cat > ask.py <<'P'
+          import json, subprocess, sys
+          p = subprocess.Popen(["cmd.exe", "/d", "/c", sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+          def send(m): p.stdin.write(json.dumps(m) + "\n"); p.stdin.flush()
+          send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "probe", "version": "1"}}})
+          print("RESULT server", json.loads(p.stdout.readline())["result"]["serverInfo"])
+          send({"jsonrpc": "2.0", "method": "notifications/initialized"}); send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+          print("RESULT tools", len(json.loads(p.stdout.readline())["result"]["tools"])); p.kill()
+          P
+          timeout 120 python ask.py "$L"
