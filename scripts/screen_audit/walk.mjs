@@ -18,6 +18,7 @@ let counter = 0;
 const log = (entry) => appendFile(join(h.SHOTS, "walk-log.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
 const nn = () => String(++counter).padStart(2, "0");
 let s; let app;
+const failed = [];
 
 // One named state: run the actions, then capture. Errors are recorded and the walk goes on.
 async function step(name, actions, opts = {}) {
@@ -31,6 +32,7 @@ async function step(name, actions, opts = {}) {
   } catch (error) {
     console.log(`FAIL ${id}: ${error.message.slice(0, 300)}`);
     await log({ id, ok: false, error: error.message.slice(0, 1000) });
+    failed.push(id);
     try { await h.shot(s, `${id}-FAILED`); } catch { /* ignore */ }
     return null;
   }
@@ -70,7 +72,7 @@ async function home() {
 async function phase(name, body) {
   if (!want(name)) return;
   console.log(`== phase ${name}`);
-  try { await alive(); await body(); } catch (error) { console.log(`PHASE ${name} FAILED: ${error.message.slice(0, 300)}`); await log({ phase: name, ok: false, error: error.message.slice(0, 1000) }); }
+  try { await alive(); await body(); } catch (error) { failed.push(`phase ${name}`); console.log(`PHASE ${name} FAILED: ${error.message.slice(0, 300)}`); await log({ phase: name, ok: false, error: error.message.slice(0, 1000) }); }
 }
 async function ownAiOpen() {
   await s.run("const d = [...document.querySelectorAll('details')].find((el) => /Use my own AI|Hide/.test(el.querySelector('summary')?.innerText ?? '')); if (d && !d.open) d.querySelector('summary').click();");
@@ -413,4 +415,6 @@ try {
   if (WINDOWS) await app.close().catch(() => {}); else await s.close().catch(() => {});
   await app.planner.close().catch(() => {});
 }
+// A step that could not be walked is not covered, so the run must not look green.
+if (failed.length) { console.error(`NOT WALKED (${failed.length}): ${failed.join(", ")}`); process.exitCode = 1; }
 console.log("walk finished");

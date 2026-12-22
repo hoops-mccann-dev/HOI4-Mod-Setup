@@ -9,6 +9,16 @@ on:
         description: "CI run id whose hoi4-mod-setup-ci-* artifacts are walked (empty: scripts/screen_audit/BUILD_RUN_ID)"
         required: false
         type: string
+      system:
+        description: "Walk one system only (empty: both)"
+        required: false
+        type: choice
+        options: ["", windows, linux]
+      part:
+        description: "Walk one part only (empty: both)"
+        required: false
+        type: choice
+        options: ["", screens, install]
   push:
     branches:
       - "tools/screen-audit"
@@ -24,12 +34,11 @@ concurrency:
 jobs:
   windows:
     name: Screen audit (Windows, ${{ matrix.part.name }})
+    if: inputs.system != 'linux'
     strategy:
       fail-fast: false
       matrix:
-        part:
-          - { name: screens, only: "home,providers,signin,account,settings,help,chat,import,errors" }
-          - { name: install, only: "flow,manage" }
+        part: ${{ fromJSON(inputs.part == 'screens' && '[{"name":"screens","only":"home,providers,signin,account,settings,help,chat,import,errors"}]' || inputs.part == 'install' && '[{"name":"install","only":"flow,manage"}]' || '[{"name":"screens","only":"home,providers,signin,account,settings,help,chat,import,errors"},{"name":"install","only":"flow,manage"}]') }}
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -71,12 +80,11 @@ jobs:
 
   linux:
     name: Screen audit (Linux, ${{ matrix.part.name }})
+    if: inputs.system != 'windows'
     strategy:
       fail-fast: false
       matrix:
-        part:
-          - { name: screens, only: "home,providers,signin,account,settings,help,chat,import,errors" }
-          - { name: install, only: "flow,manage" }
+        part: ${{ fromJSON(inputs.part == 'screens' && '[{"name":"screens","only":"home,providers,signin,account,settings,help,chat,import,errors"}]' || inputs.part == 'install' && '[{"name":"install","only":"flow,manage"}]' || '[{"name":"screens","only":"home,providers,signin,account,settings,help,chat,import,errors"},{"name":"install","only":"flow,manage"}]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -103,6 +111,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y xvfb xauth dbus-x11 webkit2gtk-driver libwebkit2gtk-4.1-0 xdg-utils imagemagick xdotool gnome-keyring
+      # The app trusts only a dpkg-owned /usr/bin/node, so without this package the walk ends at the review step.
+      - name: Install Node.js 24 from NodeSource
+        run: |
+          curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/nodesource.gpg
+          gpg --show-keys --with-colons /usr/share/keyrings/nodesource.gpg | grep -q '^fpr:::::::::6F71F525282841EEDAF851B42F59B5F99B1BE0B4:' || { echo "NodeSource key fingerprint changed" >&2; exit 1; }
+          echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main" | sudo tee /etc/apt/sources.list.d/nodesource.list
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y nodejs
+          dpkg -S /usr/bin/node
       - name: Walk every screen
         run: |
           deb="$(find dist/release/packages/deb -maxdepth 1 -name '*.deb' | head -1)"
