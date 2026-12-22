@@ -81,9 +81,23 @@ export function compactMessages(request) {
   const ids = componentIds(input);
   if (ids.length > 0) parts.push(`Component ids: ${ids.join(", ")}`);
   if (input.brief.trim()) parts.push(`Author's description:\n<description>\n${input.brief}\n</description>`);
-  if (input.evidence.length > 0) parts.push(`Evidence:\n${JSON.stringify(input.evidence.map(({ reference, path, excerpt }) => ({ reference, path, excerpt })))}`);
+  if (input.evidence.length > 0) parts.push(`Evidence:\n${JSON.stringify(input.evidence.map(({ reference, path, excerpt }) => ({ reference, path, excerpt: reference === "profile.coverage" ? shortCoverage(excerpt) : excerpt })))}`);
   if (correction) parts.push(`An earlier answer was refused: ${correction.slice(0, 300)}. Avoid that fault.`);
   return [{ role: "system", content: rules.join("\n") }, { role: "user", content: parts.join("\n\n") }];
+}
+
+/**
+ * The scan's coverage record without what says nothing about the mod: the hash, size and encoding of each sampled
+ * file and how the sample was drawn. The file names stay. That is about half of a usual scan summary.
+ */
+export function shortCoverage(excerpt) {
+  try {
+    const { coverage, issues, samples } = JSON.parse(excerpt);
+    if (!Array.isArray(samples)) return excerpt;
+    return JSON.stringify({ files_indexed: coverage?.files_indexed, coverage: coverage?.coverage, issues, sampled_files: samples.map((sample) => sample.path) });
+  } catch {
+    return excerpt;
+  }
 }
 
 /** The name the author typed. Only a new mod has one: an existing mod's name is in its files. */

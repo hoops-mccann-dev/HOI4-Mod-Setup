@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { checkRoutes } from "./check-routes.mjs";
-import { compactMessages, expandAnswer, KEYS, parseObject, readAnalysisRequest } from "./compact.mjs";
+import { compactMessages, expandAnswer, KEYS, parseObject, readAnalysisRequest, shortCoverage } from "./compact.mjs";
 import { Meter, NEURONS_A_DAY, VISITS_AN_HOUR } from "./meter.mjs";
 import { race, readRoutes } from "./routes.mjs";
 import { checkBody, handle } from "./worker.mjs";
@@ -223,6 +223,14 @@ test("evidence references outside the supplied ones are dropped, and a correctio
   assert.match(messages, /refused: proposal x is invalid/);
   const { answer } = expandAnswer({ ...SHORT, project_id: item("lakes", { refs: ["scan.events", "made.up"] }) }, request);
   assert.deepEqual(answer.proposals.find((proposal) => proposal.key === "project_id").evidence_refs, ["scan.events"]);
+});
+
+test("the scan's file hashes stay out of the question, the file names stay in", () => {
+  const excerpt = JSON.stringify({ coverage: { files_indexed: 9, coverage: "sampled" }, issues: [], samples: [{ path: "events/lake.txt", sample_sha256: SHA, encoding: "utf8" }], sampling: "by hash" });
+  const short = shortCoverage(excerpt);
+  assert.ok(short.includes("events/lake.txt") && !short.includes(SHA));
+  assert.equal(shortCoverage("cut off {"), "cut off {");
+  assert.equal(shortCoverage("{}"), "{}");
 });
 
 test("an answer the app would refuse is a problem, so the next model is asked", async () => {
