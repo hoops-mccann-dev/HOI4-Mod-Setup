@@ -1,9 +1,116 @@
-{"rounds":1,"ideas":[0],"variants":[
-{"name":"cf gemma4-26b compact","on":"cf","model":"@cf/google/gemma-4-26b-a4b-it","extra":{"chat_template_kwargs":{"enable_thinking":false}}},
-{"name":"cf qwen3-30b compact","on":"cf","model":"@cf/qwen/qwen3-30b-a3b-fp8","extra":{"chat_template_kwargs":{"enable_thinking":false}}},
-{"name":"cf glm-4.7-flash compact","on":"cf","model":"@cf/zai-org/glm-4.7-flash","extra":{"chat_template_kwargs":{"enable_thinking":false}}},
-{"name":"cf gpt-oss-20b compact","on":"cf","model":"@cf/openai/gpt-oss-20b","extra":{"reasoning_effort":"low"}},
-{"name":"cf gpt-oss-120b compact","on":"cf","model":"@cf/openai/gpt-oss-120b","extra":{"reasoning_effort":"low"}},
-{"name":"cf mistral-small compact","on":"cf","model":"@cf/mistralai/mistral-small-3.1-24b-instruct"},
-{"name":"cf llama-4-scout compact","on":"cf","model":"@cf/meta/llama-4-scout-17b-16e-instruct"}
-]}
+{
+ "rounds": 5,
+ "ideas": [
+  0,
+  1,
+  2
+ ],
+ "variants": [
+  {
+   "name": "A cf gemma short, no thinking",
+   "on": "cf",
+   "model": "@cf/google/gemma-4-26b-a4b-it",
+   "extra": {
+    "chat_template_kwargs": {
+     "enable_thinking": false
+    }
+   }
+  },
+  {
+   "name": "B cf glm-4.7-flash short, no thinking",
+   "on": "cf",
+   "model": "@cf/zai-org/glm-4.7-flash",
+   "extra": {
+    "chat_template_kwargs": {
+     "enable_thinking": false
+    }
+   }
+  },
+  {
+   "name": "C cf gpt-oss-20b short, low thinking",
+   "on": "cf",
+   "model": "@cf/openai/gpt-oss-20b",
+   "extra": {
+    "reasoning_effort": "low"
+   }
+  },
+  {
+   "name": "D cf glm app request, no thinking",
+   "on": "cf",
+   "model": "@cf/zai-org/glm-4.7-flash",
+   "extra": {
+    "chat_template_kwargs": {
+     "enable_thinking": false
+    }
+   },
+   "full": true,
+   "rounds": 2,
+   "max": 8192
+  },
+  {
+   "name": "E cf glm app request, thinking",
+   "on": "cf",
+   "model": "@cf/zai-org/glm-4.7-flash",
+   "full": true,
+   "rounds": 1,
+   "max": 8192
+  },
+  {
+   "name": "F cf glm short, thinking",
+   "on": "cf",
+   "model": "@cf/zai-org/glm-4.7-flash",
+   "rounds": 1,
+   "max": 8192
+  },
+  {
+   "name": "G or nemotron short, no thinking",
+   "on": "or",
+   "model": "nvidia/nemotron-3.5-super-vl:free",
+   "extra": {
+    "reasoning": {
+     "enabled": false
+    },
+    "provider": {
+     "require_parameters": true
+    }
+   },
+   "rounds": 1
+  },
+  {
+   "name": "H or glm-5.3 short, no thinking",
+   "on": "or",
+   "model": "z-ai/glm-5.3:free",
+   "extra": {
+    "reasoning": {
+     "enabled": false
+    },
+    "provider": {
+     "require_parameters": true
+    }
+   },
+   "rounds": 1,
+   "ideas": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "I or particle-1 short, no thinking",
+   "on": "or",
+   "model": "particle-ai/particle-1:free",
+   "extra": {
+    "reasoning": {
+     "enabled": false
+    },
+    "provider": {
+     "require_parameters": true
+    }
+   },
+   "rounds": 1,
+   "ideas": [
+    0,
+    1
+   ]
+  }
+ ]
+}

@@ -31,6 +31,5 @@ async function run(v, i, round) {
   } catch (e) { out.seconds = +((Date.now() - t) / 1000).toFixed(1); out.error = e.name; }
   console.log("ROW " + JSON.stringify(out));
 }
-const lanes = {}; for (const v of plan.variants) (lanes[v.lane ?? (v.on === "cf" ? v.model : v.on)] ??= []).push(v);
-await Promise.all(Object.values(lanes).map(async (vs) => { for (let round = 1; round <= plan.rounds; round++) for (const i of plan.ideas) for (const v of vs) { await run(v, i, round); await new Promise((r) => setTimeout(r, v.pause ?? 500)); } }));
+await Promise.all(plan.variants.flatMap((v) => (v.ideas ?? plan.ideas).map(async (i) => { for (let round = 1; round <= (v.rounds ?? plan.rounds); round++) await run(v, i, round); })));
 console.log("NEURONS", neurons);
