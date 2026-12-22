@@ -76,7 +76,14 @@ async function ownAiOpen() {
   await s.run("const d = [...document.querySelectorAll('details')].find((el) => /Use my own AI|Hide/.test(el.querySelector('summary')?.innerText ?? '')); if (d && !d.open) d.querySelector('summary').click();");
   await h.pause(400);
 }
-async function chooseProvider(value) { await ownAiOpen(); await s.selectOption("AI provider", value); await h.pause(800); }
+// 1.0.0: three mode tiles (Free model, Your account, API key), and the provider list behind the last two.
+async function chooseProvider(value) {
+  const tile = value === "free" ? /^Free model/ : ["claude_account", "codex", "gemini_account", "grok_account"].includes(value) ? /^Your account/ : /^API key/;
+  await click(tile); await h.pause(500);
+  if (value !== "free") { await s.selectOption("AI provider", value); await h.pause(1200); }
+}
+// Presses Next until the wanted title, capturing nothing on the way.
+async function nextUntil(t) { for (let i = 0; i < 5 && (await title()) !== t; i += 1) { await click("Next"); await h.pause(1200); } await at(t); }
 async function connectLocal() {
   await chooseProvider("local");
   await s.fill("Model", "e2e-planner");
@@ -95,7 +102,7 @@ await log({ event: "launched", display: app.display, binary: process.env.APP_BIN
 try {
   // ---------------- Home ----------------
   await phase("home", async () => {
-    await step("home", null, { small: true });
+    await step("home", null, { small: true, large: true });
     await step("home-how-this-works-open", () => h.clickSummary(s, "How this works"), { keepScroll: true });
     await h.clickSummary(s, "How this works");
     await step("home-own-ai-open-free", () => ownAiOpen(), { keepScroll: true });
@@ -110,9 +117,9 @@ try {
     const providers = [["claude_account", "Claude (account)"], ["codex", "Codex"], ["gemini_account", "Gemini (account)"], ["grok_account", "Grok (account)"],
       ["claude", "Claude API key"], ["kimi", "Kimi"], ["glm", "GLM"], ["deepseek", "DeepSeek"], ["gemini", "Gemini API key"], ["grok", "Grok API key"],
       ["openrouter", "OpenRouter"], ["local", "Local model"], ["custom", "Other provider"]];
-    await step("provider-list-options", async () => { await ownAiOpen(); const opts = await s.run("return [...document.querySelector('select').options].map((o) => o.text);"); await log({ id: "provider-options", options: opts }); }, { keepScroll: true });
+    await step("provider-list-options", async () => { await chooseProvider("claude"); const opts = await s.run("return [...document.querySelector('select').options].map((o) => o.text);"); await log({ id: "provider-options", options: opts }); }, { keepScroll: true });
     for (const [value] of providers) {
-      await step(`provider-${value.replace(/_/g, "-")}`, async () => { await chooseProvider(value); await s.run("document.querySelector('.provider-choice')?.scrollIntoView({block:'start'});"); }, { keepScroll: true, small: ["codex", "claude"].includes(value) });
+      await step(`provider-${value.replace(/_/g, "-")}`, async () => { await chooseProvider(value); await s.run("document.querySelector('.setup-assistant')?.scrollIntoView({block:'start'});"); }, { keepScroll: true, small: ["codex", "claude"].includes(value) });
       if (await s.run("return [...document.querySelectorAll('summary')].some((el) => el.innerText.trim() === 'Advanced' && el.offsetParent);")) {
         await step(`provider-${value.replace(/_/g, "-")}-advanced-open`, async () => { await h.openDetails(s, "Advanced"); }, { keepScroll: true });
       }
@@ -181,13 +188,14 @@ try {
         await s.fill("Project folder", await mods("audit_mod")); await s.fill("Launcher descriptor path", await mods("audit_mod.mod"));
       }
     });
-    await step("clients", async () => { await click("Next"); await at("Coding environments"); await h.pause(1500); }, { small: true });
+    await step("clients", async () => { await click("Next"); await at("Coding clients"); await h.pause(1500); }, { small: true });
     await step("clients-codex-ticked-use-anyway-prompt", async () => {
       const box = await s.element("checkbox", /^Codex\b/); await s.run("arguments[0].click();", box); await h.pause(800);
     }, { keepScroll: true });
     await step("clients-codex-kept", async () => { if (await has("button", "Use it anyway")) await click("Use it anyway"); await s.run("document.querySelector('select')?.scrollIntoView({block:'center'})"); }, { keepScroll: true });
     await step("clients-main-client-choice", async () => { if (await has("combobox", "Main client")) await s.selectOption("Main client", "codex"); });
-    await step("clients-image-generation-section", async () => { await s.run("document.querySelector('.environments-image-generation')?.scrollIntoView({block:'start'})"); }, { keepScroll: true, small: true });
+    await step("clients-check-again", async () => { await click("Check again"); await h.pause(2500); });
+    await step("clients-image-generation-section", async () => { await nextUntil("Image generation"); await s.run("document.querySelector('.environments-image-generation')?.scrollIntoView({block:'start'})"); }, { keepScroll: true, small: true });
     await step("clients-image-another-service-open", async () => { await h.openDetails(s, "Use another picture service"); }, { keepScroll: true });
     for (const [label, slug] of [["OpenAI Images API", "openai-api"], ["Google Gemini", "gemini"], ["ComfyUI (local server)", "comfyui"], ["OpenAI-compatible server", "openai-compatible"]]) {
       await step(`clients-image-${slug}`, async () => { await s.check("radio", label); await h.pause(700); await s.run("document.querySelector('.environments-image-generation')?.scrollIntoView({block:'start'})"); }, { keepScroll: true });
@@ -195,9 +203,8 @@ try {
     await s.check("radio", "ChatGPT sign-in").catch(() => {});
     await step("clients-image-generation-off", async () => { await s.check("checkbox", /^Let the AI make mod pictures/, false); await h.pause(500); await s.run("document.querySelector('.environments-image-generation')?.scrollIntoView({block:'start'})"); }, { keepScroll: true });
     await s.check("checkbox", /^Let the AI make mod pictures/, true).catch(() => {});
-    await step("clients-check-again", async () => { await click("Check again"); await h.pause(2500); });
 
-    await step("components", async () => { await click("Next"); await at("Choose what to install"); await h.pause(1500); }, { small: true });
+    await step("components", async () => { await nextUntil("Choose what to install"); await h.pause(1500); }, { small: true });
     await step("components-customize-parts-open", async () => { await h.openDetails(s, "Customize parts"); });
     await step("components-dependencies-open", async () => { await h.openDetails(s, "Dependencies and file list"); });
     await step("components-source-version-open", async () => { await h.openDetails(s, "Choose source version"); });
@@ -267,23 +274,25 @@ try {
     await step("manage-what-is-sent-open", async () => { await h.openDetails(s, "What is sent"); });
     await step("manage-show-what-was-sent", async () => { await click("Show what was sent"); await h.pause(1000); }, { keepScroll: true });
     await closeOverlay().catch(() => {});
-    await step("manage-add-remove-parts", async () => { await click(/^Add or remove parts/); await at("Add or remove parts"); await h.pause(1000); }, { small: true });
+    await step("manage-add-remove-parts", async () => { await click(/^Add or remove parts/); await at("Change parts"); await h.pause(1000); }, { small: true });
     await step("manage-add-remove-picture-service-open", async () => { await h.openDetails(s, "Use another picture service"); });
     await click("Back"); await at("Update and repair");
-    await step("manage-update-everything-review", async () => { await click(/^Update everything/); await h.pause(3000); await s.waitUntil(async () => !(await s.text()).includes("Preparing changes"), 10 * 60_000, "update review"); }, { small: true });
-    await step("manage-update-back", async () => { await click("Back"); await h.pause(1500); });
+    await step("manage-update-everything", async () => { await click(/^Update everything/); await h.pause(3000); }, { small: true });
+    await step("manage-update-review", async () => { await click("Review changes"); await s.waitUntil(async () => /^Review the update|up to date/.test(await title() ?? ""), 10 * 60_000, "update review"); }, { small: true });
+    await step("manage-update-review-back", async () => { await click("Back"); await h.pause(1500); });
+    await step("manage-update-back", async () => { if ((await title()) !== "Update and repair") await click("Back"); await h.pause(1500); });
     if ((await title()) !== "Update and repair") await at("Update and repair", 30_000).catch(() => {});
     // Repair: remove one installed skill file, then restore it through the UI.
     const { readdir, rm: rmf } = await import("node:fs/promises");
     const skills = join(await mods("audit_mod"), ".agents", "skills");
     try { const first = (await readdir(skills))[0]; await rmf(join(skills, first, "SKILL.md"), { force: true }); await log({ id: "repair-removed", file: `${first}/SKILL.md` }); } catch (e) { await log({ id: "repair-remove-failed", error: e.message }); }
-    await step("manage-repair-review", async () => { await click(/^Repair installation/); await h.pause(3000); await s.waitUntil(async () => !(await s.text()).includes("Preparing changes"), 10 * 60_000, "repair review"); }, { small: true });
+    await step("manage-repair-review", async () => { await click(/^Repair installation/); await h.pause(3000); await s.waitUntil(async () => /^Review the repair|up to date/.test(await title() ?? ""), 10 * 60_000, "repair review"); }, { small: true });
     await step("manage-repair-result", async () => {
       const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Repair|Start|Apply|Install|Update)/.test(x.innerText.trim()) && !x.disabled) ?? null;");
       if (b) await s.run("arguments[0].click();", b);
       await s.waitUntil(async () => /complete|Updated/i.test(await title() ?? ""), 10 * 60_000, "repair result");
     }, { small: true });
-    await step("manage-after-result-back", async () => { if (await has("button", "Back")) await click("Back"); await h.pause(1000); });
+    await step("manage-after-result-back", async () => { if (await has("button", "Back to overview")) await click("Back to overview"); else if (await has("button", "Back")) await click("Back"); await h.pause(1000); });
     if ((await title()) !== "Update and repair" && await has("button", "Manage installation")) { await click("Manage installation"); await at("Update and repair").catch(() => {}); }
     await step("manage-remove-components", async () => { await click(/^Remove components/); await h.pause(1500); }, { small: true });
     await step("manage-remove-components-back", async () => { await click("Back"); await h.pause(1000); });
@@ -294,6 +303,18 @@ try {
     await step("manage-home-scan", async () => { await s.fill("Project folder", await mods("audit_mod")); await h.pause(400); await click("Next"); await h.pause(5000); });
     await step("manage-home-findings", async () => { await click("Next"); await h.pause(3000); }, { small: true });
     await step("manage-home-overview", async () => { if (await has("button", "Repair or add workflows")) await click("Repair or add workflows"); await h.pause(2000); });
+    await step("manage-remove-review", async () => {
+      await click(/^Remove components/); await h.pause(2500);
+      const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^(Review|Next|Continue)/.test(x.innerText.trim()) && !x.disabled) ?? null;");
+      if (b && !/^Review the removal/.test(await title() ?? "")) { await h.shot(s, `${String(counter).padStart(2, "0")}-manage-remove-start${suffix}`); await s.run("arguments[0].click();", b); }
+      await s.waitUntil(async () => /^(Review the removal|Resolve file conflicts)/.test(await title() ?? ""), 5 * 60_000, "removal review");
+    }, { small: true });
+    await step("manage-remove-result", async () => {
+      const b = await s.run("return [...document.querySelectorAll('.footer-bar button')].find((x) => /^Remove/.test(x.innerText.trim()) && !x.disabled) ?? null;");
+      if (b) await s.run("arguments[0].click();", b);
+      await s.waitUntil(async () => /removed/i.test(await title() ?? ""), 5 * 60_000, "removal result");
+    }, { small: true });
+    if (/removed/i.test(await title() ?? "")) return;
     await step("manage-home-overview-back", async () => { await click("Back"); await h.pause(1500); });
     await step("manage-home-overview-back-again", async () => { if (await has("button", "Back")) await click("Back"); await h.pause(1500); await log({ id: "ready-controls", controls: (await h.state(s)).controls }); });
   });
@@ -302,10 +323,10 @@ try {
     await home().catch(() => {});
     await step("account-signed-out", async () => { await click("Account"); await h.pause(1500); }, { small: true });
     await step("account-unnamed-buttons", async () => { await log({ id: "account-buttons", html: await s.run("return [...document.querySelectorAll('[role=dialog] button, .account-area button')].filter((b) => !b.innerText.trim() && !b.getAttribute('aria-label')).map((b) => b.outerHTML.slice(0, 200))") }); }, { keepScroll: true });
-    await step("account-advanced-settings-open", async () => { await h.openDetails(s, "Advanced settings"); }, { keepScroll: true });
+    await step("account-advanced-settings-open", async () => { await click("Server settings"); await h.pause(700); await h.shot(s, `${String(counter).padStart(2, "0")}-account-server-settings${suffix}`); if (await has("button", "Back to sign in")) await click("Back to sign in"); }, { keepScroll: true });
     await step("account-sign-in-empty-submit", async () => { await click("Sign in"); await h.pause(1200); }, { keepScroll: true });
     await step("account-sign-in-server-unreachable", async () => {
-      await s.fill("Server address", "http://127.0.0.1:9");
+      await click("Server settings"); await s.fill("Server address", "http://127.0.0.1:9"); await click("Save address"); if (await has("button", "Back to sign in")) await click("Back to sign in");
       const email = await s.run("return document.querySelector('input[type=email]');"); if (email) await s.run("window.__e2e.setValue(arguments[0], 'nobody@example.invalid');", email);
       const pw = await s.run("return document.querySelector('input[type=password]');"); if (pw) await s.run("window.__e2e.setValue(arguments[0], 'placeholder-not-a-password');", pw);
       await click("Sign in"); await h.pause(4000);
@@ -314,6 +335,21 @@ try {
     await step("account-create-account", async () => { if (await has("button", "Back")) await click("Back").catch(() => {}); if (await has("button", "Create an account")) await click("Create an account"); await h.pause(1000); }, { keepScroll: true, small: true });
     await closeOverlay().catch(() => {});
     await step("account-after-close", null, { keepScroll: true });
+  });
+
+  // ---------------- Settings ----------------
+  await phase("settings", async () => {
+    await home().catch(() => {});
+    await click("Settings"); await h.pause(1000);
+    for (const label of ["Account", "Setup assistant", "Image generation", "Coding clients", "New mods", "Privacy", "Updates", "Advanced", "About"]) {
+      await step(`settings-${label.toLowerCase().replace(/ /g, "-")}`, async () => {
+        const b = await s.run("return [...document.querySelectorAll('[class*=settings] li button')].find((x) => x.innerText.trim() === arguments[0]) ?? null;", label);
+        if (!b) throw new Error("no settings section " + label);
+        await s.nativeClick(b); await h.pause(800);
+      }, { small: true });
+    }
+    await escape();
+    await step("settings-after-escape", null, { keepScroll: true });
   });
 
   // ---------------- Help ----------------

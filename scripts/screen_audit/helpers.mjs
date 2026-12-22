@@ -66,11 +66,12 @@ export async function segments(s, name, max = 6) {
   await scrollTo(s, "top");
   return files;
 }
-export async function snap(s, name, { small = false, keepScroll = false } = {}) {
+export async function snap(s, name, { small = false, keepScroll = false, large = false } = {}) {
   await size(s, 1280, 820);
   const st = await state(s);
   const files = keepScroll ? [await shot(s, name) && name] : await segments(s, name);
   if (small) { await size(s, 960, 640); files.push(...(keepScroll ? [await shot(s, name + "-960") && name + "-960"] : await segments(s, `${name}-960`))); await size(s, 1280, 820); }
+  if (large) { await size(s, 1920, 1000); files.push(await shot(s, name + "-1920") && name + "-1920"); await size(s, 1280, 820); }
   await appendFile(join(SHOTS, "states.jsonl"), JSON.stringify({ name, files, ...st, text: (await s.text()).slice(0, 4000) }) + "\n");
   return st;
 }

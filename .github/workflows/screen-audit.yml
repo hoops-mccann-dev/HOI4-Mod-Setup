@@ -23,7 +23,13 @@ concurrency:
 
 jobs:
   windows:
-    name: Screen audit (Windows)
+    name: Screen audit (Windows, ${{ matrix.part.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: screens, only: "home,providers,signin,account,settings,help,chat,import,errors" }
+          - { name: install, only: "flow,manage" }
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -54,17 +60,23 @@ jobs:
       - name: Walk every screen
         env:
           SCREEN_AUDIT_CANDIDATE_DIR: ${{ github.workspace }}/dist/release
-        run: node scripts/screen_audit/walk.mjs
+        run: node scripts/screen_audit/walk.mjs --only "${{ matrix.part.only }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: screen-audit-windows
+          name: screen-audit-windows-${{ matrix.part.name }}
           path: test-results/screen-audit/shots
           if-no-files-found: warn
           retention-days: 14
 
   linux:
-    name: Screen audit (Linux)
+    name: Screen audit (Linux, ${{ matrix.part.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: screens, only: "home,providers,signin,account,settings,help,chat,import,errors" }
+          - { name: install, only: "flow,manage" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -95,11 +107,11 @@ jobs:
         run: |
           deb="$(find dist/release/packages/deb -maxdepth 1 -name '*.deb' | head -1)"
           dpkg-deb -x "$deb" "$RUNNER_TEMP/app"
-          APP_BINARY="$RUNNER_TEMP/app/usr/bin/hoi4-mod-setup" bash scripts/screen_audit/run-linux.sh scripts/screen_audit/walk.mjs
+          APP_BINARY="$RUNNER_TEMP/app/usr/bin/hoi4-mod-setup" bash scripts/screen_audit/run-linux.sh scripts/screen_audit/walk.mjs --only "${{ matrix.part.only }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: screen-audit-linux
+          name: screen-audit-linux-${{ matrix.part.name }}
           path: test-results/screen-audit/shots
           if-no-files-found: warn
           retention-days: 14

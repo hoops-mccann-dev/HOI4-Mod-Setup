@@ -18,5 +18,5 @@ exec env -i \
   SCREEN_AUDIT_ROOT="$ROOT" \
   WEBKIT_DRIVER="${WEBKIT_DRIVER:-/usr/bin/WebKitWebDriver}" \
   APP_BINARY="${APP_BINARY:?set APP_BINARY to the unpacked app (see fetch-build.sh)}" \
-  xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- \
+  xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- \
   node "$SCRIPT" "$@"
