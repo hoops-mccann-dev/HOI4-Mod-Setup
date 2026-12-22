@@ -1,0 +1,3 @@
+[{"set":"1 full chain","port":8791,"cases":[0,1,2],"rounds":3},{"set":"1 full chain","port":8791,"cases":[3,4],"rounds":2},
+{"set":"2 OpenRouter used up","port":8792,"cases":[0,1,2],"rounds":5},{"set":"2 OpenRouter used up","port":8792,"cases":[3,4],"rounds":2},
+{"set":"3 last resort only","port":8793,"cases":[0,1,2],"rounds":2}]

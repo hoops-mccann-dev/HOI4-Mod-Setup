@@ -1,0 +1,11 @@
+name = "free-assistant-proof-1"
+main = "worker.mjs"
+compatibility_date = "2026-10-01"
+workers_dev = false
+[vars]
+MODEL = "nvidia/nemotron-3.5-super-vl:free"
+ROUTES = "openrouter:nvidia/nemotron-3.5-super-vl:free|8,workers-ai:@cf/google/gemma-4-26b-a4b-it|15,workers-ai:@cf/openai/gpt-oss-20b"
+ALLOWED_ORIGINS = ""
+[ai]
+binding = "AI"
+remote = true

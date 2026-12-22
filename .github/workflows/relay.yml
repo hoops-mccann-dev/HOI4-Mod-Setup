@@ -34,7 +34,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          npx --yes wrangler@4.146.0 dev --config relay/proof-wrangler.toml --port 8787 > dev.log 2>&1 &
-          for i in $(seq 1 60); do grep -q "Ready on" dev.log && break; sleep 1; done
-          node relay/proof.mjs
-          sed -e "s/$CLOUDFLARE_ACCOUNT_ID/ACCOUNT/g" dev.log | grep -iE "error|warn|remote|ready" | head -20
+          umask 077
+          printf 'OPENROUTER_API_KEY="%s"\n' "$OPENROUTER_API_KEY" > relay/.dev.vars
+          for n in 1 2 3; do npx --yes wrangler@4.146.0 dev --config relay/e2e-$n.toml --port 879$n --inspector-port 923$n > dev$n.log 2>&1 & [ $n = 1 ] && sleep 6; done
+          for n in 1 2 3; do for i in $(seq 1 60); do grep -q "Ready on" dev$n.log && break; sleep 1; done; done
+          node relay/proof-e2e.mjs
+          rm -f relay/.dev.vars
+          cat dev?.log | sed -e "s/$CLOUDFLARE_ACCOUNT_ID/ACCOUNT/g" | grep -iE "error|exception" | head -20 || true

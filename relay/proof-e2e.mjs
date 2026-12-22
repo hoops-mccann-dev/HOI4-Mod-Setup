@@ -1,0 +1,4 @@
+import fs from "node:fs";
+const cases = JSON.parse(fs.readFileSync("relay/proof-cases.json", "utf8")), plan = JSON.parse(fs.readFileSync("relay/proof-e2e.json", "utf8"));
+const { CLOUDFLARE_ACCOUNT_ID: A, OPENROUTER_API_KEY: K } = process.env;
+await Promise.all(plan.flatMap((p) => p.cases.map(async (i) => { for (let round = 1; round <= p.rounds; round++) { const t = Date.now(); let out = { set: p.set, i, round }; try { const r = await fetch(`http://127.0.0.1:${p.port}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cases[i].body), signal: AbortSignal.timeout(115000) }); out.text = (await r.text()).replaceAll(A, "ACCOUNT").replaceAll(K, "KEY"); out.status = r.status; try { out.model = JSON.parse(out.text).model; } catch {} } catch (e) { out.status = 0; out.text = e.name; } out.seconds = +((Date.now() - t) / 1000).toFixed(1); console.log("E2E " + JSON.stringify(out)); } })));
