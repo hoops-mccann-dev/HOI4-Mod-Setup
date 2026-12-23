@@ -101,7 +101,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download v1.0.2 --repo "$GITHUB_REPOSITORY" --pattern 'HOI4-Mod-Setup-windows-x64-setup.exe' --dir dist/release
+        run: gh release download v1.0.3 --repo "$GITHUB_REPOSITORY" --pattern 'HOI4-Mod-Setup-windows-x64-setup.exe' --dir dist/release
       - name: Install test dependencies
         run: |
           corepack enable
@@ -201,7 +201,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download v1.0.2 --repo "$GITHUB_REPOSITORY" --pattern 'HOI4-Mod-Setup-linux-x64.deb' --dir dist/release
+        run: gh release download v1.0.3 --repo "$GITHUB_REPOSITORY" --pattern 'HOI4-Mod-Setup-linux-x64.deb' --dir dist/release
       - name: Install the runtime the app needs on a fresh Linux machine
         run: |
           sudo apt-get update
@@ -308,7 +308,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-22.04]
-        from: [v1.0.0, v1.0.1]
+        from: [v1.0.0, v1.0.2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
