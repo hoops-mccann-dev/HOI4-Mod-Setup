@@ -109,13 +109,13 @@ jobs:
       # B4: 0.9.8 is installed first, then the candidate over it. It is the last release from before the
       # publisher and account names changed, so it stays pinned.
       - name: Download the earlier release for the upgrade scenarios
-        if: matrix.scenario == 'upgrade' || matrix.scenario == 'update-last'
+        if: matrix.scenario == 'upgrade' || matrix.scenario == 'update-last' || startsWith(matrix.scenario, 'kept-')
         shell: bash
         env:
           E2E_SCENARIO: ${{ matrix.scenario }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$E2E_SCENARIO" = upgrade ]; then tag=v0.9.8; else tag=v1.0.1; fi
+          if [ "$E2E_SCENARIO" = upgrade ]; then tag=v0.9.8; else tag=v1.0.2; fi
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'HOI4-Mod-Setup-windows-x64-setup.exe' --dir "$RUNNER_TEMP/previous"
           echo "HOI4_E2E_PREVIOUS_EXE=$RUNNER_TEMP\\previous\\HOI4-Mod-Setup-windows-x64-setup.exe" >> "$GITHUB_ENV"
           echo "previous release $tag"
@@ -182,12 +182,12 @@ jobs:
       # B4: 0.9.8 is installed first, then the candidate over it. It is the last release from before the
       # publisher and account names changed, so it stays pinned.
       - name: Download the earlier release for the upgrade scenarios
-        if: matrix.scenario == 'upgrade' || matrix.scenario == 'update-last'
+        if: matrix.scenario == 'upgrade' || matrix.scenario == 'update-last' || startsWith(matrix.scenario, 'kept-')
         env:
           E2E_SCENARIO: ${{ matrix.scenario }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$E2E_SCENARIO" = upgrade ]; then tag=v0.9.8; else tag=v1.0.1; fi
+          if [ "$E2E_SCENARIO" = upgrade ]; then tag=v0.9.8; else tag=v1.0.2; fi
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'HOI4-Mod-Setup-linux-x64.deb' --dir "$RUNNER_TEMP/previous"
           echo "HOI4_E2E_PREVIOUS_DEB=$RUNNER_TEMP/previous/HOI4-Mod-Setup-linux-x64.deb" >> "$GITHUB_ENV"
           echo "previous release $tag"

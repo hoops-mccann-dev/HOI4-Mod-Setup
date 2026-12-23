@@ -31,6 +31,7 @@ const SCENARIOS = {
   workflows: "Super Events, portraits, 3D and live testing selected together",
   "live-tools": "Windows: a kit whose Live Tools install fails is reported on the last page, and Update everything installs them",
   keyboard: "The main path of a new mod with the keyboard only, with the focus state of every Tab stop recorded (D3)",
+  "kept-keep": "Proof: kept edits, keep", "kept-new": "Proof: kept edits, use new",
   "update-last": "Make a mod with the last release, install the candidate over it, update the mod, and start its tools",
   upgrade: "Install the previous release, make a mod, install the candidate over it, update the same mod (B4 before publishing)",
   repeat: "Install a new mod, repair it twice and update it once: the second run changes nothing (B7)",
@@ -777,6 +778,85 @@ async function scenarioUpdateLast() {
   await assertMcpWorks(project);
   for (const path of [".mcp.json", ".codex/config.toml"]) assert.ok((await readFile(join(project, path), "utf8")).includes(`hoi4-imagegen/${lockAfter.image_generation.installed_release_version}/`), `${path} names another picture tool`);
   step("Update everything updated the picture tool and every tool of the mod starts", { pictureTool: lockAfter.image_generation.installed_release_version });
+}
+// Proof: which files differ from the lock after an update, as readiness.rs compares them.
+async function lockReport(project, label) {
+  const lock = await lockOf(project); const differ = [], rows = [];
+  for (const file of lock.files) {
+    if (file.external) continue;
+    const path = join(project, file.path), hash = existsSync(path) ? await fileHash(path) : null;
+    const row = (lock.local_modifications ?? []).find((item) => item.path === file.path);
+    if (hash !== file.installed_sha256 && row?.current_sha256 !== hash) differ.push(`${file.path} (${hash ? "changed" : "missing"}${row ? ", has a kept row" : ""})`);
+    if (file.source_revision !== lock.source.revision) differ.push(`${file.path} (revision ${file.source_revision.slice(0, 8)})`);
+  }
+  for (const row of lock.local_modifications ?? []) {
+    const path = join(project, row.path), hash = existsSync(path) ? await fileHash(path) : null;
+    rows.push(`${row.path}: ${hash === row.current_sha256 ? "holds" : "DOES NOT HOLD"}${lock.files.some((file) => file.path === row.path) ? "" : ", not in files"}`);
+  }
+  const verdict = { hashes: differ.length ? "BLOCK" : "ok", conflicts: rows.some((row) => /DOES NOT/.test(row)) ? "BLOCK" : rows.length ? "warn" : "pass" };
+  console.log(`REPORT ${label}: ${JSON.stringify({ revision: lock.source.revision.slice(0, 8), verdict, differ, rows })}`);
+  step(`report ${label}`, { verdict, differ, rows });
+}
+async function manage(project, label, choice, task) {
+  await stopApp(); await launch();
+  await importExisting(project, { expectExisting: true });
+  await session.click("button", "Repair or add workflows"); await at("Update and repair");
+  if (task === "repair") await session.click("button", /^Repair installation/);
+  else { await maintenanceTask("Update everything"); await reanalyse(); await session.click("button", /^Review changes/); }
+  const refusal = await waitForReview(true, { conflicts: "keep" });
+  if (refusal) { console.log(`REPORT ${label}: refused: ${refusal}`); return; }
+  const seen = [];
+  for (let round = 0; round < 60 && (await heading()) === "Resolve file conflicts"; round += 1) {
+    if (await session.isEnabled("button", "Apply")) break;
+    const text = await session.text();
+    const file = text.split("\n").find((line) => /\.(md|toml|json)$/.test(line.trim()))?.trim() ?? "?";
+    const buttons = (await session.controls()).filter((name) => /Keep current|Use new|Merge|Keep both|Skip/.test(name));
+    const use = choice === "new" && buttons.some((name) => /Use new/.test(name)) ? /^Use new/ : /^Keep current/;
+    seen.push(`${file} ${use}`); await session.click("button", use); await pause(700);
+  }
+  console.log(`REPORT ${label}: conflicts ${JSON.stringify(seen)}`);
+  let error = "none"; try { await applyAndReady(true); } catch (problem) { error = problem.message.slice(0, 700); }
+  await pause(60_000);
+  console.log(`REPORT ${label}: app says ${error}`);
+  await record("after-" + label.replace(/[^a-z0-9]+/gi, "-"));
+  await lockReport(project, label);
+}
+async function edits(project, line) {
+  await appendFile(join(project, "CLAUDE.md"), `\n${line}\n`);
+  const mcp = await readJson(join(project, ".mcp.json"));
+  mcp.mcpServers = { ...mcp.mcpServers, [`own_${line.length}`]: { command: "node", args: ["tools/own.js"] } };
+  await mkdir(join(project, "tools"), { recursive: true }); await writeFile(join(project, "tools/own.js"), OWN_MCP_SERVER);
+  await writeFile(join(project, ".mcp.json"), `${JSON.stringify(mcp, null, 2)}\n`);
+}
+async function scenarioKept(choice) {
+  const project = join(mods, "kept_edit_mod"), launcher = join(mods, "kept_edit_mod.mod");
+  planner = await startPlannerFixture({ projectName: "Kept Edit Mod" });
+  previousReleaseRunning = true;
+  await startLinuxCredentialStore();
+  if (platform === "windows") { appOverrides = { WEBVIEW2_USER_DATA_FOLDER: join(profile, "webview-upgrade") }; await windowsUninstallCandidate(); await windowsInstall(process.env.HOI4_E2E_PREVIOUS_EXE); }
+  else await installDeb(process.env.HOI4_E2E_PREVIOUS_DEB);
+  const kit = await mkdtemp(join(dirname(workRoot), "k-"));
+  await exec("git", ["-c", "core.autocrlf=false", "-c", "core.longpaths=true", "clone", "-q", "--no-checkout", `https://github.com/${CURRENT_SOURCE}.git`, kit], { timeout: 600_000 });
+  await git(kit, ["config", "core.longpaths", "true"]);
+  await git(kit, ["update-ref", "refs/heads/main", "b4398298"]); await git(kit, ["symbolic-ref", "HEAD", "refs/heads/main"]);
+  appOverrides = { ...appOverrides, HOI4_MOD_SETUP_SOURCE_REPOSITORY: kit };
+  await launch();
+  await createNew({ name: "Kept Edit Mod", project, launcher });
+  await next(); await chooseEnvironments("Claude Code", ["Codex"]); await chooseImage(true); await chooseWorkflows(); await chooseGit("initialize");
+  assert.equal(await waitForReview(false), undefined);
+  await applyAndReady(); await pause(30_000);
+  await lockReport(project, "1 fresh with 1.0.2");
+  await edits(project, "Own rule one: title case.");
+  await manage(project, "2 repair with 1.0.2, keep", "keep", "repair");
+  delete appOverrides.HOI4_MOD_SETUP_SOURCE_REPOSITORY;
+  previousReleaseRunning = false; await stopApp();
+  if (platform === "windows") await windowsInstall(join(workRoot, "installer.exe"), ["/P", "/UPDATE"]);
+  else await installDeb((await published("HOI4-Mod-Setup-linux-x64.deb")).installer);
+  await manage(project, `3 update with 1.0.3, ${choice}`, choice, "update");
+  await manage(project, `4 the same update again, ${choice}`, choice, "update");
+  await edits(project, "Own rule two, written after the update.");
+  await lockReport(project, "5 a normal later edit");
+  await manage(project, `6 repair, ${choice}`, choice, "repair");
 }
 async function scenarioUpgrade() {
   const previousDeb = process.env.HOI4_E2E_PREVIOUS_DEB;
@@ -2256,7 +2336,7 @@ try {
   await withInstalledApp(async () => {
     try {
       await { "git-new": scenarioGitNew, "git-existing": scenarioGitExisting, paths: scenarioPaths, node: scenarioNode, "no-git": scenarioNoGit,
-        "clean-pc": scenarioCleanPc, offline: scenarioOffline, locked: scenarioLocked, workflows: scenarioWorkflows, "live-tools": scenarioLiveTools, repeat: scenarioRepeat, upgrade: scenarioUpgrade, "update-last": scenarioUpdateLast, keyboard: scenarioKeyboard,
+        "clean-pc": scenarioCleanPc, offline: scenarioOffline, locked: scenarioLocked, workflows: scenarioWorkflows, "live-tools": scenarioLiveTools, "kept-keep": () => scenarioKept("keep"), "kept-new": () => scenarioKept("new"), repeat: scenarioRepeat, upgrade: scenarioUpgrade, "update-last": scenarioUpdateLast, keyboard: scenarioKeyboard,
         "customized-update": scenarioCustomizedUpdate, "customized-import": scenarioCustomizedUpdate,
         "one-click": scenarioOneClick, gemini: scenarioGemini, python: scenarioPython, "stale-tools": scenarioStaleTools }[scenario]();
       assert.ok(!result.pageErrors?.length, `The renderer reported an uncaught error: ${result.pageErrors?.[0]}`);
