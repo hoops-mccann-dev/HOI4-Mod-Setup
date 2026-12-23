@@ -125,6 +125,17 @@ jobs:
           HOI4_E2E_CANDIDATE_DIR: ${{ github.workspace }}/dist/release
           E2E_SCENARIO: ${{ matrix.scenario }}
         run: node scripts/run_full_acceptance.mjs $env:E2E_SCENARIO
+      - name: Build a playable prototype page in the installed mod
+        if: matrix.scenario == 'workflows'
+        shell: bash
+        run: |
+          cd test-results/full-windows-workflows/mods/workflow_acceptance_mod
+          grep -m1 '"revision"' .hoi4-mod-setup/install.lock.json
+          py=$(command -v python3 || command -v python); "$py" --version
+          "$py" .tools/preview/prototype.py check .tools/preview/prototype_samples/kessmark-focus-tree.json
+          "$py" .tools/preview/prototype.py build .tools/preview/prototype_samples/kessmark-focus-tree.json
+          find .hoi4-agent/previews/prototypes -type f -size +0 | head -20
+          test -n "$(find .hoi4-agent/previews/prototypes -name '*.html' -size +0)"
       - name: Keep screenshots and the sanitized result
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -200,6 +211,17 @@ jobs:
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           E2E_SCENARIO: ${{ matrix.scenario }}
         run: xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- node scripts/run_full_acceptance.mjs "$E2E_SCENARIO"
+      - name: Build a playable prototype page in the installed mod
+        if: matrix.scenario == 'workflows'
+        shell: bash
+        run: |
+          cd test-results/full-linux-workflows/mods/workflow_acceptance_mod
+          grep -m1 '"revision"' .hoi4-mod-setup/install.lock.json
+          py=$(command -v python3 || command -v python); "$py" --version
+          "$py" .tools/preview/prototype.py check .tools/preview/prototype_samples/kessmark-focus-tree.json
+          "$py" .tools/preview/prototype.py build .tools/preview/prototype_samples/kessmark-focus-tree.json
+          find .hoi4-agent/previews/prototypes -type f -size +0 | head -20
+          test -n "$(find .hoi4-agent/previews/prototypes -name '*.html' -size +0)"
       - name: Keep screenshots and the sanitized result
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
