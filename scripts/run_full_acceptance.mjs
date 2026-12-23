@@ -819,8 +819,17 @@ async function scenarioUpgrade() {
   const after = await projectState(project);
   result.upgradeChanges = diffInventories(before.files, after.files).slice(0, 60);
   assert.ok(existsSync(join(project, "descriptor.mod")) && existsSync(launcher), "the mod and its launcher file are kept");
+  const broken = await assertMcpWorks(project).then(() => "", (error) => error.message);
+  step("the tools right after the update", { broken });
+  assert.match(broken, /hoi4_imagegen/, "HARNESS: the update did not break the picture tool, so this run proves nothing");
+  await stopApp(); await launch();
+  await importExisting(project, { expectExisting: true });
+  await session.click("button", "Repair or add workflows"); await at("Update and repair");
+  await session.click("button", /^Repair installation/);
+  assert.equal(await waitForReview(true), undefined);
+  await applyAndReady(true);
   await assertMcpWorks(project);
-  step("the mod made by the previous release was opened and updated by the candidate", { changedFiles: result.upgradeChanges.length });
+  step("Repair brought the picture tool back");
   await stopApp(); await launch();
   await importExisting(project, { expectExisting: true });
   await session.click("button", "Repair or add workflows"); await at("Update and repair");
