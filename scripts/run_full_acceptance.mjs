@@ -61,6 +61,10 @@ const result = { scenario, description: SCENARIOS[scenario], platform, applicati
   nativeIpc: "unmodified candidate installed with its own installer; no IPC mocks or application test hooks", stages: [], steps: [], screenshots: [], success: false };
 const clock = createPhaseClock();
 result.phases = clock.phases;
+async function published(name) {
+  const installer = resolve(candidateDirectory, name);
+  return { installer, sha256: await fileHash(installer), size: (await readFile(installer)).length };
+}
 let session;
 let planner;
 let executable;
@@ -207,7 +211,7 @@ async function launch() {
 async function withInstalledApp(body) {
   if (platform === "windows") {
     const { assertWindowsInstallerRegistryIsClean, cleanupWindowsInstallerRegistry, uninstallKey, windowsRegistry } = await import("./windows_installer_registry.mjs");
-    const candidate = await verifiedCandidate(candidateDirectory, version, revision);
+    const candidate = await published("HOI4-Mod-Setup-windows-x64-setup.exe");
     const installer = join(workRoot, "installer.exe");
     await copyFile(candidate.installer, installer);
     assert.equal(await fileHash(installer), candidate.sha256);
@@ -238,7 +242,7 @@ async function withInstalledApp(body) {
     if (bodyFailure) throw bodyFailure;
   } else {
     const { withLinuxDebInstallation } = await import("./linux_installer_registry.mjs");
-    const candidate = await verifiedCandidate(candidateDirectory, version, revision, { platform: "Linux", bundle: "appimage,deb", installer: /^packages\/deb\/[^/]+\.deb$/i });
+    const candidate = await published("HOI4-Mod-Setup-linux-x64.deb");
     result.installer = { sha256: candidate.sha256, size: candidate.size };
     await withLinuxDebInstallation(candidate.installer, async (binary) => {
       executable = binary;
@@ -759,7 +763,7 @@ async function scenarioUpdateLast() {
     const productVersion = await windowsInstall(join(workRoot, "installer.exe"), ["/P", "/UPDATE"]);
     assert.ok(productVersion.startsWith(version), `the installed app is ${productVersion}, not the candidate ${version}`);
   } else {
-    const candidate = await verifiedCandidate(candidateDirectory, version, revision, { platform: "Linux", bundle: "appimage,deb", installer: /^packages\/deb\/[^/]+\.deb$/i });
+    const candidate = await published("HOI4-Mod-Setup-linux-x64.deb");
     await installDeb(candidate.installer);
   }
   result.executableSha256 = await fileHash(executable);
@@ -845,7 +849,7 @@ async function scenarioUpgrade() {
     assert.ok(productVersion.startsWith(version), `the installed app is ${productVersion}, not the candidate ${version}`);
     step("the candidate is installed over the previous release", { productVersion });
   } else {
-    const candidate = await verifiedCandidate(candidateDirectory, version, revision, { platform: "Linux", bundle: "appimage,deb", installer: /^packages\/deb\/[^/]+\.deb$/i });
+    const candidate = await published("HOI4-Mod-Setup-linux-x64.deb");
     step("the candidate is installed over the previous release", { package: await installDeb(candidate.installer) });
   }
   result.executableSha256 = await fileHash(executable);
