@@ -256,7 +256,9 @@ jobs:
         shell: bash
         run: |
           cd test-results/full-linux-workflows/mods/workflow_acceptance_mod
-          py=$(command -v python3 || command -v python); echo "agent python: $py"; ls -d .tools/.venv 2>/dev/null || echo "no .tools/.venv"
+          py=$(command -v python3 || command -v python); echo "agent python: $py"
+          # Setup ran this command in the test's own home folder, which is gone here. It installs the packages of the kit.
+          "$py" -B .tools/check.py setup > setup.log 2>&1 || true; grep -i "packages" setup.log; ls -d .tools/.venv 2>/dev/null || echo "no .tools/.venv"
           cat > "$RUNNER_TEMP/one.py" <<'PY'
           import os, struct, subprocess, sys, zlib
           tool = ".claude/skills/hoi4-feature-assets/tools/convert_to_dds.py"
