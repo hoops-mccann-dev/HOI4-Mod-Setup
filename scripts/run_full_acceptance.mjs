@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, appendFile, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { assertAgentToolsProfiles, assertOriginals, assertProjectMcpServersWork, cleanAppEnvironment, createPhaseClock, fileHash, inside, inventoryDigest,
@@ -2296,6 +2296,7 @@ try {
     const lines = [`### ${platform} ${scenario}: ${result.success ? "passed" : "FAILED"}`, "", ...result.steps.map((item) => `- ${item.name}`), result.error ? `\n**Error:** ${result.error.slice(0, 600)}` : "", "", timingSummary(result)];
     await appendFile(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n").catch(() => {});
   }
+  if (scenario === "workflows") await cp(mods, join(output, "mods"), { recursive: true }).catch((error) => console.warn(`mod folder not kept: ${error.message}`));
   await rm(workRoot, { recursive: true, force: true }).catch(() => {});
 }
 if (failure) throw failure;
