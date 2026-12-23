@@ -769,8 +769,8 @@ async function scenarioUpgrade() {
   step("the previous release set up a mod from the kit before the rename", { source: lockBefore.source.repository, revision: lockBefore.source.revision, portrait: lockBefore.portrait_pipeline?.workflow_repository ?? null });
   // Kept with the result, so the unit tests can use what the released app really writes.
   result.previousReleaseFiles = { lock: lockBefore, state: await readJson(join(project, ".hoi4-mod-setup/state.json")).catch((error) => String(error.message)) };
-  delete appOverrides.HOI4_MOD_SETUP_SOURCE_REPOSITORY;
-  await rm(kit, { recursive: true, force: true }).catch(() => {});
+  // The account was renamed after this release: its kit comes from a local copy here, at today's commit.
+  await git(kit, ["update-ref", "refs/heads/main", (await git(kit, ["rev-parse", "refs/remotes/origin/main"])).trim()]);
   const dataBefore = await dataSnapshot(join(profile, "data"));
   previousReleaseRunning = false;
   await stopApp();
