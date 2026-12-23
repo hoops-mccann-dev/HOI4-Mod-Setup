@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches:
-      - proof/ci-1-0-3
+      - "proof/ci-*"
 
 permissions:
   contents: read
