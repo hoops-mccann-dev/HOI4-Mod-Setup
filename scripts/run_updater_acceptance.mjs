@@ -59,7 +59,8 @@ function assertProfileKept(before, after, label) {
 }
 
 const releases = (await githubJson("/repos/hoopsmc/HOI4-Mod-Setup/releases?per_page=10", token)).filter((release) => !release.draft && !release.prerelease);
-const [latest, previous] = releases;
+const latest = releases[0];
+const previous = releases.find((release) => release.tag_name === process.env.PREVIOUS_TAG);
 assert.ok(latest && previous, "two published releases are needed");
 const latestVersion = latest.tag_name.replace(/^v/, "");
 const manifest = await (await fetch(`https://github.com/hoopsmc/HOI4-Mod-Setup/releases/latest/download/latest.json`)).json();
