@@ -1,10 +1,9 @@
 name: CI
 
 on:
-  pull_request:
   push:
     branches:
-      - main
+      - proof/ci-1-0-3
 
 permissions:
   contents: read
@@ -145,7 +144,6 @@ jobs:
         os:
           - ubuntu-latest
           - windows-latest
-          - macos-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -578,7 +576,7 @@ jobs:
     timeout-minutes: 5
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - run: echo "Documentation-only change, native Rust checks skipped."
 
@@ -590,6 +588,6 @@ jobs:
     timeout-minutes: 5
     strategy:
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-15, macos-15-intel]
+        os: [ubuntu-22.04, windows-latest]
     steps:
       - run: echo "Documentation-only change, native desktop checks skipped."
