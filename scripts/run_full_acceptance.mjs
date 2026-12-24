@@ -828,6 +828,15 @@ async function edits(project, line) {
   await mkdir(join(project, "tools"), { recursive: true }); await writeFile(join(project, "tools/own.js"), OWN_MCP_SERVER);
   await writeFile(join(project, ".mcp.json"), `${JSON.stringify(mcp, null, 2)}\n`);
 }
+// What the app itself says about the project on disk: the rows that block, and the message about the files.
+async function appVerdict(project, label, expected) {
+  await session.run("window.__e2eInvoke = undefined; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then((value) => { window.__e2eInvoke = { value: value ?? null }; }, (error) => { window.__e2eInvoke = { refusal: String(error?.message ?? error) }; }); return true;", "evaluate_readiness", { input: { project_root: project, project_id: "kept_edit_mod", workflow_3d_state: "not_selected", notes: [] } });
+  const answer = await session.waitUntil(() => session.run("return window.__e2eInvoke ?? false;"), 120_000, "readiness");
+  assert.ok(answer.value, answer.refusal);
+  const blocked = answer.value.checks.filter((check) => check.status === "block" && check.blocking).map((check) => check.id);
+  console.log(`REPORT ${label}: app blocks ${JSON.stringify(blocked)}: ${answer.value.checks.find((check) => check.id === "hashes.managed").message}`);
+  assert.deepEqual(blocked, expected, label);
+}
 async function scenarioKept(choice) {
   const project = join(mods, "kept_edit_mod"), launcher = join(mods, "kept_edit_mod.mod");
   planner = await startPlannerFixture({ projectName: "Kept Edit Mod" });
@@ -851,11 +860,15 @@ async function scenarioKept(choice) {
   delete appOverrides.HOI4_MOD_SETUP_SOURCE_REPOSITORY;
   previousReleaseRunning = false; await stopApp();
   if (platform === "windows") await windowsInstall(join(workRoot, "installer.exe"), ["/P", "/UPDATE"]);
-  else await installDeb((await published("HOI4-Mod-Setup-linux-x64.deb")).installer);
+  else await installDeb((await verifiedCandidate(candidateDirectory, version, revision, { platform: "Linux", bundle: "appimage,deb", installer: /^packages\/deb\/[^/]+\.deb$/i })).installer);
   await manage(project, `3 update with 1.0.3, ${choice}`, choice, "update");
   await manage(project, `4 the same update again, ${choice}`, choice, "update");
   await edits(project, "Own rule two, written after the update.");
   await lockReport(project, "5 a normal later edit");
+  await appVerdict(project, "5 a normal later edit", []);
+  const program = join(project, ".tools/check.py"), bytes = await readFile(program); await rm(program);
+  await appVerdict(project, "5b a missing program", ["hashes.managed"]);
+  await writeFile(program, bytes);
   await manage(project, `6 repair, ${choice}`, choice, "repair");
 }
 async function scenarioUpgrade() {
