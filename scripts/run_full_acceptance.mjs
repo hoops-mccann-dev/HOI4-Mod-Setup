@@ -428,8 +428,9 @@ async function applyAndReady(maintenance = false, { needsReview = false, title =
   assert.equal(journal.stages.length, 12);
   assert.ok(journal.stages.every((stage) => stage.status === "complete"));
   // Since 1.0.1 Setup goes on by itself after the install. An earlier release still waits for Continue.
+  // Before that the kit's own command prepares its Python packages, which took 75 seconds on a slow Windows machine.
   if (!maintenance) {
-    await session.waitUntil(async () => (await heading()) !== "Installing components" || await session.isEnabled("button", "Continue").catch(() => false), 60_000, "the install screen to finish");
+    await session.waitUntil(async () => (await heading()) !== "Installing components" || await session.isEnabled("button", "Continue").catch(() => false), 300_000, "the install screen to finish");
     if ((await heading()) === "Installing components") await next("Continue");
   }
   // A first run ends on "Setup complete"; a Manage run ends on its result ("Updated to X", "Repair complete").
